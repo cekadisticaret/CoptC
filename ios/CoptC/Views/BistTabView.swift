@@ -4,9 +4,6 @@ struct BistTabView: View {
     @EnvironmentObject private var appState: AppState
     @State private var query = ""
 
-    private let orange = Color(red: 1.0, green: 0.55, blue: 0.16)
-    private let profit = Color(red: 0.20, green: 0.90, blue: 0.55)
-
     private var feed: BistFeed? { appState.bistFeed }
     private var rows: [BistRow] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -20,40 +17,22 @@ struct BistTabView: View {
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 14) {
-                    header
+                VStack(alignment: .leading, spacing: 16) {
+                    ScreenHeader(lead: "BIST", accent: appState.bistSide.title,
+                                 subtitle: subtitleLine, icon: "chart.line.uptrend.xyaxis",
+                                 loading: appState.isLoading)
                     sidePicker
                     if appState.bistSide == .trend {
                         BistTrendSection(feed: appState.bistPaper, error: appState.bistPaperError)
                     } else {
-                    searchBar
-                    if let err = appState.bistError {
-                        Text(err).font(.footnote).foregroundStyle(Theme.red)
-                    }
-                    if rows.isEmpty {
-                        SoftCard {
-                            Text(emptyText)
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.mut)
-                        }
-                    } else {
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                            ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
-                                BistCard(row: row, rank: idx + 1)
-                            }
-                        }
-                    }
-                    if appState.bistSide == .up {
-                        historySection("Geçmiş · 3 saat", rows: feed?.history?.h3?.rows ?? [])
-                        historySection("Geçmiş · 5 saat", rows: feed?.history?.h5?.rows ?? [])
-                        historySection("Geçmiş · 10 saat", rows: feed?.history?.h10?.rows ?? [])
-                    }
+                        scanContent
                     }
                 }
-                .padding(16)
-                .padding(.bottom, 24)
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
             }
-            .background(Theme.bg.ignoresSafeArea())
+            .background(DSBackground())
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { await appState.refreshBist() }
             .task {
@@ -69,18 +48,50 @@ struct BistTabView: View {
         }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("BIST · \(appState.bistSide.title)")
-                    .font(.system(size: 24, weight: .heavy, design: .rounded))
-                    .foregroundStyle(Theme.ink)
-                Spacer()
-                if appState.isLoading { ProgressView().tint(Theme.lime) }
+    @ViewBuilder
+    private var scanContent: some View {
+        searchBar
+        if let err = appState.bistError {
+            Text(err).font(.footnote).foregroundStyle(DS.red)
+        }
+        if rows.isEmpty {
+            GlowCard {
+                HStack(spacing: 12) {
+                    IconBadge(systemName: feed?.isWarming == true ? "hourglass" : "moon.zzz", size: 40)
+                    Text(emptyText)
+                        .font(.subheadline)
+                        .foregroundStyle(DS.mut)
+                }
             }
-            Text(subtitleLine)
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.mut)
+        } else {
+            scanSummary
+            ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
+                BistCard(row: row, rank: idx + 1)
+            }
+        }
+        if appState.bistSide == .up {
+            historySection("Geçmiş · 3 saat", rows: feed?.history?.h3?.rows ?? [])
+            historySection("Geçmiş · 5 saat", rows: feed?.history?.h5?.rows ?? [])
+            historySection("Geçmiş · 10 saat", rows: feed?.history?.h10?.rows ?? [])
+        }
+    }
+
+    /// Üst özet: sinyal sayısı + 1 saatlik değişim çubukları.
+    private var scanSummary: some View {
+        GlowCard(glow: DS.lime, glow2: DS.purple) {
+            VStack(alignment: .leading, spacing: 14) {
+                CardTitle(icon: appState.bistSide == .up ? "arrow.up.right" : "scope",
+                          title: appState.bistSide == .up ? "Yükselme sinyalleri" : "Kesişime yakın",
+                          trailing: feed?.session == true ? "seans açık" : "seans kapalı")
+                HStack(alignment: .firstTextBaseline) {
+                    BigNumber(value: "\(rows.count)", unit: "hisse", size: 48)
+                    Spacer()
+                    Text("1 saatlik mum")
+                        .font(.system(size: 11))
+                        .foregroundStyle(DS.mut)
+                }
+                GradientBars(bars: rows.prefix(7).map { .init(id: $0.id, label: $0.symbol, value: $0.chg1h ?? $0.chg ?? 0) }, height: 140)
+            }
         }
     }
 
@@ -96,30 +107,19 @@ struct BistTabView: View {
     }
 
     private var sidePicker: some View {
-        Picker("Mod", selection: $appState.bistSide) {
-            ForEach(BistSide.allCases) { side in
-                Text(side.title).tag(side)
+        PillTabs(items: BistSide.allCases, selection: $appState.bistSide, title: { $0.title })
+            .onChange(of: appState.bistSide) { _ in
+                Task { await appState.refreshBist() }
             }
-        }
-        .pickerStyle(.segmented)
-        .onChange(of: appState.bistSide) { _ in
-            Task { await appState.refreshBist() }
-        }
     }
 
     private var searchBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(Theme.mut)
+        SearchShell {
             TextField("Hisse ara…", text: $query)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
-                .foregroundStyle(Theme.ink)
+                .foregroundStyle(DS.ink)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var emptyText: String {
@@ -135,14 +135,14 @@ struct BistTabView: View {
     }
 
     private func historySection(_ title: String, rows: [BistHistRow]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Theme.mut)
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: title, trailing: rows.isEmpty ? nil : "\(rows.count) kayıt")
             if rows.isEmpty {
-                Text("Henüz kayıtlı AL sinyali yok")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.mut)
+                RowCard {
+                    Text("Henüz kayıtlı AL sinyali yok")
+                        .font(.footnote)
+                        .foregroundStyle(DS.mut)
+                }
             } else {
                 ForEach(Array(rows.prefix(12))) { row in
                     BistHistCard(row: row, hoursLabel: title.contains("3") ? "3s" : title.contains("5") ? "5s" : "10s")
@@ -157,99 +157,80 @@ struct BistCard: View {
     let row: BistRow
     let rank: Int
 
-    private let profit = Color(red: 0.20, green: 0.90, blue: 0.55)
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("#\(rank)")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Theme.mut)
-                Text((row.signal ?? "BEKLE").uppercased())
-                    .font(.system(size: 10, weight: .heavy))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .foregroundStyle(row.isLong ? profit : Theme.red)
-                    .background((row.isLong ? profit : Theme.red).opacity(0.14))
-                    .clipShape(Capsule())
-                Spacer()
-                Text("\(row.quality ?? 0)/100")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(Theme.mut)
-            }
-            Text(row.symbol)
-                .font(.system(size: 18, weight: .heavy, design: .rounded))
-                .foregroundStyle(Theme.ink)
-            Text(row.name)
-                .font(.system(size: 10))
-                .foregroundStyle(Theme.mut)
-                .lineLimit(2)
-            grid
-            if let g = row.guidance, !g.isEmpty {
-                Text(g)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.mut)
-                    .lineLimit(3)
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card)
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke((row.isLong ? profit : Theme.red).opacity(0.25), lineWidth: 1)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-
-    private var grid: some View {
-        VStack(spacing: 6) {
-            HStack {
-                mini("Fiyat", px(row.price), pnl: row.chg)
-                mini("1s", pct(row.chg1h))
-            }
-            HStack {
-                mini("RSI", row.rsi.map { String(format: "%.1f", $0) } ?? "—")
-                mini("EMA fark", row.emaGap.map { String(format: "%.3f%%", $0) } ?? "—")
-            }
-            HStack {
-                mini("TP", px(row.tp))
-                mini("SL", px(row.sl))
-            }
-        }
-    }
-
-    private func mini(_ k: String, _ v: String, pnl: Double? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(k)
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(Theme.mut)
-            if let pnl {
-                HStack(spacing: 4) {
-                    Text(v)
-                        .font(.system(size: 12, weight: .heavy))
-                        .foregroundStyle(Theme.ink)
-                    Text(pct(pnl))
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Theme.pnlColor(pnl))
+        let tint = row.isLong ? DS.lime : DS.red
+        GlowCard(glow: row.isLong ? DS.green : DS.red, glow2: DS.purple, padding: 16) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    SymbolAvatar(text: row.symbol, size: 46, tint: tint)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(row.symbol)
+                                .font(.system(size: 18, weight: .semibold, design: .rounded))
+                                .foregroundStyle(DS.ink)
+                            SignalPill(text: (row.signal ?? "BEKLE").uppercased(), color: tint)
+                        }
+                        Text(row.name)
+                            .font(.system(size: 11))
+                            .foregroundStyle(DS.mut)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Text("#\(rank)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(DS.mut)
                 }
-            } else {
-                Text(v)
-                    .font(.system(size: 12, weight: .heavy))
-                    .foregroundStyle(Theme.ink)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    BigNumber(value: DS.num(row.price), unit: "TL", size: 34)
+                    Text(DS.pct(row.chg))
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(DS.pnl(row.chg))
+                    Spacer()
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Kalite")
+                        Spacer()
+                        Text("\(row.quality ?? 0)/100")
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(DS.mut)
+                    GradientMeter(progress: Double(row.quality ?? 0) / 100)
+                }
+                HStack(spacing: 8) {
+                    mini("1s", DS.pct(row.chg1h), color: DS.pnl(row.chg1h))
+                    mini("RSI", row.rsi.map { String(format: "%.1f", $0) } ?? "—")
+                    mini("EMA fark", row.emaGap.map { String(format: "%.3f%%", $0) } ?? "—")
+                }
+                HStack(spacing: 8) {
+                    mini("Hedef (TP)", DS.num(row.tp), color: DS.lime)
+                    mini("Stop (SL)", DS.num(row.sl), color: DS.red)
+                }
+                if let g = row.guidance, !g.isEmpty {
+                    Text(g)
+                        .font(.system(size: 11))
+                        .foregroundStyle(DS.mut)
+                        .lineLimit(3)
+                }
             }
         }
+    }
+
+    private func mini(_ k: String, _ v: String, color: Color = DS.ink) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(k)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(DS.mut)
+            Text(v)
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func px(_ v: Double?) -> String {
-        guard let v else { return "—" }
-        return v >= 100 ? String(format: "%.2f", v) : String(format: "%.2f", v)
-    }
-
-    private func pct(_ v: Double?) -> String {
-        guard let v else { return "—" }
-        return String(format: "%@%.2f%%", v >= 0 ? "+" : "", v)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black.opacity(0.35)))
     }
 }
 
@@ -258,41 +239,33 @@ struct BistHistCard: View {
     let hoursLabel: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(row.symbol)
-                    .font(.system(size: 14, weight: .heavy))
-                Spacer()
+        RowCard {
+            HStack(spacing: 12) {
+                SymbolAvatar(text: row.symbol, size: 40, tint: row.isDone ? DS.pnl(row.pnlPct) : DS.mut)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(row.symbol)
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                            .foregroundStyle(DS.ink)
+                        SignalPill(text: (row.signal ?? "AL").uppercased(), color: DS.lime)
+                        Text("\(row.quality ?? 0)/100")
+                            .font(.system(size: 10))
+                            .foregroundStyle(DS.mut)
+                    }
+                    Text("Sinyal \(row.signalTr ?? "—") · \(px(row.signalPrice)) TL")
+                        .font(.system(size: 11))
+                        .foregroundStyle(DS.mut)
+                    Text("\(row.isDone ? "\(hoursLabel) sonra" : "Kontrol") · \(row.dueTr ?? row.checkTr ?? "—") · \(px(row.checkPrice)) TL\(crossNote)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(DS.mut)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 4)
                 Text(pnlText)
-                    .font(.system(size: 14, weight: .heavy))
-                    .foregroundStyle(Theme.pnlColor(row.pnlPct))
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(row.isDone ? DS.pnl(row.pnlPct) : Color.orange)
             }
-            HStack {
-                Text((row.signal ?? "AL").uppercased())
-                    .font(.system(size: 9, weight: .bold))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .foregroundStyle(Color(red: 0.20, green: 0.90, blue: 0.55))
-                    .background(Color(red: 0.20, green: 0.90, blue: 0.55).opacity(0.14))
-                    .clipShape(Capsule())
-                Text("\(row.quality ?? 0)/100")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.mut)
-            }
-            Text("Sinyal · \(row.signalTr ?? "—") · \(px(row.signalPrice)) TL")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.mut)
-            Text("\(row.isDone ? "\(hoursLabel) sonra" : "Kontrol") · \(row.dueTr ?? row.checkTr ?? "—") · \(px(row.checkPrice)) TL\(crossNote)")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.mut)
         }
-        .padding(12)
-        .background(Theme.card)
-        .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Color.white.opacity(row.isDone ? 0.06 : 0.12), style: StrokeStyle(lineWidth: 1, dash: row.isDone ? [] : [4, 3]))
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var pnlText: String {

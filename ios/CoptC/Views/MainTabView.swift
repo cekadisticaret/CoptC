@@ -21,13 +21,13 @@ struct MainTabView: View {
                 .tabItem { Label("Profil", systemImage: "person.fill") }
                 .tag(2)
         }
-        .tint(Theme.lime)
+        .tint(DS.lime)
     }
 
     private static func styleChrome() {
         let ink = UIColor.white
         let mut = UIColor(red: 0.55, green: 0.56, blue: 0.58, alpha: 1)
-        let lime = UIColor(red: 0.812, green: 1.0, blue: 0.0, alpha: 1)
+        let lime = UIColor(red: 0.86, green: 1.0, blue: 0.22, alpha: 1)
         let bg = UIColor(red: 0.04, green: 0.04, blue: 0.045, alpha: 1)
         let card = UIColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1)
         let black = UIColor.black

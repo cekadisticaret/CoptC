@@ -5,182 +5,306 @@ struct BistTrendSection: View {
     let feed: BistPaperFeed?
     let error: String?
 
-    private let profit = Color(red: 0.20, green: 0.90, blue: 0.55)
-
     private var sig: BistTrendSignals? { feed?.signals }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             if let error, !error.isEmpty {
-                Text(error).font(.footnote).foregroundStyle(Theme.red)
+                Text(error).font(.footnote).foregroundStyle(DS.red)
             }
             if feed == nil && (error ?? "").isEmpty {
-                SoftCard {
-                    Text("Trend-20 yükleniyor…")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.mut)
+                GlowCard {
+                    HStack(spacing: 12) {
+                        ProgressView().tint(DS.lime)
+                        Text("Trend-20 yükleniyor…")
+                            .font(.subheadline)
+                            .foregroundStyle(DS.mut)
+                    }
                 }
             }
             if let feed {
-                portfolioCard(feed)
+                heroCard(feed)
+                HStack(alignment: .top, spacing: 12) {
+                    signalTile(title: "AL", count: sig?.al?.count ?? 0, rows: sig?.al ?? [], lime: true)
+                    signalTile(title: "SAT", count: sig?.sat?.count ?? 0, rows: sig?.sat ?? [], lime: false)
+                }
+                ringCard(feed)
                 regimeCard
-                signalSection("AL · sonraki açılışta", rows: sig?.al ?? [], color: profit, empty: "Yeni AL sinyali yok")
-                signalSection("SAT · sonraki açılışta", rows: sig?.sat ?? [], color: Theme.red, empty: "SAT sinyali yok")
+                barsCard(feed.positions ?? [])
+                signalList("Sinyaller · sonraki açılış", al: sig?.al ?? [], sat: sig?.sat ?? [])
                 positionsSection(feed.positions ?? [])
                 pendingSection(feed.pending ?? [])
                 tradesSection(feed)
                 if let rules = sig?.rules {
                     Text(rules)
                         .font(.system(size: 10))
-                        .foregroundStyle(Theme.mut)
+                        .foregroundStyle(DS.mut)
+                        .padding(.horizontal, 4)
                 }
             }
         }
     }
 
-    // MARK: kartlar
+    // MARK: kahraman kart
 
-    private func portfolioCard(_ f: BistPaperFeed) -> some View {
-        SoftCard {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Kağıt portföy")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Theme.mut)
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(tl(f.equity))
-                        .font(.system(size: 26, weight: .heavy, design: .rounded))
-                        .foregroundStyle(Theme.ink)
-                    Text(pct(f.pnlPct))
+    private func heroCard(_ f: BistPaperFeed) -> some View {
+        GlowCard(glow: DS.lime, glow2: DS.green) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "chart.bar.fill", size: 44, tint: DS.lime, ring: DS.lime.opacity(0.6))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Kağıt portföy")
+                            .font(.system(size: 13))
+                            .foregroundStyle(DS.mut)
+                        Text("Başlangıç \(DS.num(f.startCash, digits: 0)) TL · \(f.started ?? "—")")
+                            .font(.system(size: 11))
+                            .foregroundStyle(DS.mut)
+                    }
+                }
+                BigNumber(value: DS.num(f.equity, digits: 0), unit: "TL", size: 50)
+                HStack(spacing: 8) {
+                    Text(DS.pct(f.pnlPct))
                         .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Theme.pnlColor(f.pnlPct))
+                        .foregroundStyle(DS.pnl(f.pnlPct))
+                    Text("\(DS.num(f.pnl, digits: 0)) TL kâr/zarar")
+                        .font(.system(size: 13))
+                        .foregroundStyle(DS.mut)
                 }
-                HStack {
-                    stat("Nakit", tl(f.cash))
-                    stat("K/Z", tl(f.pnl), color: Theme.pnlColor(f.pnl))
-                    stat("Doluluk", sig?.slots ?? "\((f.positions ?? []).count)/20")
-                }
-                HStack {
-                    stat("Başlangıç", tl(f.startCash))
-                    stat("Kapanan", "\(f.closed ?? 0)")
-                    stat("Kazanma", f.winRate.map { String(format: "%%%.0f", $0) } ?? "—")
+                HStack(spacing: 10) {
+                    chip("Nakit", "\(DS.num(f.cash, digits: 0)) TL")
+                    chip("Doluluk", sig?.slots ?? "\((f.positions ?? []).count)/20")
+                    chip("Kazanma", f.winRate.map { String(format: "%%%.0f", $0) } ?? "—")
                 }
             }
         }
     }
+
+    private func chip(_ k: String, _ v: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(k)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(DS.mut)
+            Text(v)
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .foregroundStyle(DS.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.35)))
+    }
+
+    // MARK: AL / SAT kutuları (ikinci tasarımdaki Income / Outcome)
+
+    @ViewBuilder
+    private func signalTile(title: String, count: Int, rows: [BistTrendRow], lime: Bool) -> some View {
+        let inner = VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Image(systemName: lime ? "arrow.up.right" : "arrow.down.right")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(lime ? Color.black : DS.ink)
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(lime ? Color.black.opacity(0.12) : Color.white.opacity(0.08)))
+                Spacer()
+                Text(sig?.barDate ?? "")
+                    .font(.system(size: 10))
+                    .foregroundStyle(lime ? Color.black.opacity(0.6) : DS.mut)
+            }
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(lime ? Color.black.opacity(0.75) : DS.mut)
+            Text("\(count)")
+                .font(.system(size: 34, weight: .semibold, design: .rounded))
+                .foregroundStyle(lime ? Color.black : DS.ink)
+            Text(rows.isEmpty ? "sinyal yok" : rows.prefix(3).map(\.symbol).joined(separator: " · "))
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(lime ? Color.black.opacity(0.7) : DS.mut)
+                .lineLimit(1)
+        }
+        if lime {
+            LimeCard(padding: 16) { inner }
+        } else {
+            GlowCard(glow: DS.red, glow2: DS.purple, padding: 16) { inner }
+        }
+    }
+
+    // MARK: halka
+
+    private func ringCard(_ f: BistPaperFeed) -> some View {
+        let n = (f.positions ?? []).count
+        let invested = max(0, (f.equity ?? 0) - (f.cash ?? 0))
+        return GlowCard {
+            VStack(alignment: .leading, spacing: 16) {
+                CardTitle(icon: "chart.pie.fill", title: "Portföy dağılımı", trailing: "20 slot")
+                GradientRing(progress: Double(n) / 20.0, lineWidth: 20, center: "\(n)", caption: "pozisyon")
+                    .frame(width: 180, height: 180)
+                    .frame(maxWidth: .infinity)
+                HStack {
+                    legend(color: DS.lime, title: "Hisse", value: DS.num(invested, digits: 0))
+                    Spacer()
+                    legend(color: Color.white.opacity(0.85), title: "Nakit", value: DS.num(f.cash, digits: 0))
+                }
+            }
+        }
+    }
+
+    private func legend(color: Color, title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Circle().fill(color).frame(width: 10, height: 10)
+                Text(title).font(.system(size: 13)).foregroundStyle(DS.mut)
+            }
+            BigNumber(value: value, unit: "TL", size: 24)
+        }
+    }
+
+    // MARK: XU100
 
     private var regimeCard: some View {
         let on = sig?.xu100On == true
-        return SoftCard {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("XU100 trend")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Theme.mut)
+        let x = sig?.xu100 ?? 0
+        let s = sig?.xu100Sma100 ?? 0
+        let ratio = s > 0 ? x / s : 0
+        return GlowCard(glow: on ? DS.green : DS.red, glow2: DS.purple) {
+            VStack(alignment: .leading, spacing: 14) {
+                CardTitle(icon: "waveform.path.ecg", title: "XU100 trend")
+                HStack(alignment: .firstTextBaseline) {
+                    BigNumber(value: DS.num(sig?.xu100, digits: 0), size: 36)
                     Spacer()
-                    Text(on ? "AÇIK" : "KAPALI")
-                        .font(.system(size: 11, weight: .heavy))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .foregroundStyle(on ? profit : Theme.red)
-                        .background((on ? profit : Theme.red).opacity(0.14))
-                        .clipShape(Capsule())
+                    SignalPill(text: on ? "AÇIK" : "KAPALI", color: on ? DS.lime : DS.red, filled: true)
                 }
-                Text("XU100 \(num(sig?.xu100)) · SMA100 \(num(sig?.xu100Sma100))")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
-                Text(on ? "Yeni girişlere izin var" : "Endeks SMA100 altında — yeni giriş yok, mevcutlar kurala göre tutulur")
+                GradientMeter(progress: ratio / 1.2)
+                HStack {
+                    Text("SMA100 \(DS.num(sig?.xu100Sma100, digits: 0))")
+                    Spacer()
+                    Text(String(format: "%%%.1f", (ratio - 1) * 100))
+                        .foregroundStyle(DS.pnl(ratio - 1))
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(DS.mut)
+                Text(on ? "Endeks ortalamanın üstünde — yeni girişlere izin var." : "Endeks SMA100 altında — yeni giriş yok, mevcutlar kurala göre tutulur.")
                     .font(.system(size: 11))
-                    .foregroundStyle(Theme.mut)
-                Text("Sinyal günü \(sig?.barDate ?? "—")")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.mut)
+                    .foregroundStyle(DS.mut)
             }
         }
     }
 
-    private func signalSection(_ title: String, rows: [BistTrendRow], color: Color, empty: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            sectionTitle(title)
-            if rows.isEmpty {
-                Text(empty).font(.footnote).foregroundStyle(Theme.mut)
-            } else {
-                ForEach(rows) { r in
-                    HStack {
+    // MARK: çubuk grafik
+
+    private func barsCard(_ rows: [BistPaperPosition]) -> some View {
+        GlowCard(glow: DS.green, glow2: DS.purple) {
+            VStack(alignment: .leading, spacing: 14) {
+                CardTitle(icon: "chart.bar.xaxis", title: "Pozisyon getirileri", trailing: "\(rows.count) açık")
+                if rows.isEmpty {
+                    Text("Açık pozisyon yok — ilk alım bir sonraki açılışta (10:15).")
+                        .font(.footnote)
+                        .foregroundStyle(DS.mut)
+                        .padding(.vertical, 20)
+                } else {
+                    GradientBars(bars: rows.prefix(8).map { .init(id: $0.symbol, label: $0.symbol, value: $0.pnlPct ?? 0) })
+                }
+            }
+        }
+    }
+
+    // MARK: listeler
+
+    private func signalList(_ title: String, al: [BistTrendRow], sat: [BistTrendRow]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: title, trailing: sig?.barDate)
+            if al.isEmpty && sat.isEmpty {
+                RowCard {
+                    Text("Bu kapanışta yeni AL/SAT sinyali yok").font(.footnote).foregroundStyle(DS.mut)
+                }
+            }
+            ForEach(al) { r in signalRow(r, side: "AL") }
+            ForEach(sat) { r in signalRow(r, side: "SAT") }
+        }
+    }
+
+    private func signalRow(_ r: BistTrendRow, side: String) -> some View {
+        let isBuy = side == "AL"
+        return RowCard {
+            HStack(spacing: 12) {
+                SymbolAvatar(text: r.symbol, tint: isBuy ? DS.lime : DS.red)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
                         Text(r.symbol)
-                            .font(.system(size: 15, weight: .heavy, design: .rounded))
-                            .foregroundStyle(color)
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text("\(num(r.close)) TL")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(Theme.ink)
-                            Text("SMA100 \(num(r.sma100)) · 6 ay \(pct(r.mom6m))")
-                                .font(.system(size: 10))
-                                .foregroundStyle(Theme.mut)
-                        }
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                            .foregroundStyle(DS.ink)
+                        SignalPill(text: side, color: isBuy ? DS.lime : DS.red)
                     }
-                    .padding(12)
-                    .background(Theme.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    Text("SMA100 \(DS.num(r.sma100)) · 6 ay \(DS.pct(r.mom6m, digits: 1))")
+                        .font(.system(size: 11))
+                        .foregroundStyle(DS.mut)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text("\(DS.num(r.close)) TL")
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .foregroundStyle(DS.ink)
+                    Text("açılışta")
+                        .font(.system(size: 10))
+                        .foregroundStyle(DS.mut)
                 }
             }
         }
     }
 
     private func positionsSection(_ rows: [BistPaperPosition]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("Açık pozisyonlar (\(rows.count))")
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: "Açık pozisyonlar", trailing: "\(rows.count)")
             if rows.isEmpty {
-                Text("Açık pozisyon yok").font(.footnote).foregroundStyle(Theme.mut)
-            } else {
-                ForEach(rows) { p in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
+                RowCard { Text("Açık pozisyon yok").font(.footnote).foregroundStyle(DS.mut) }
+            }
+            ForEach(rows) { p in
+                RowCard {
+                    HStack(spacing: 12) {
+                        SymbolAvatar(text: p.symbol)
+                        VStack(alignment: .leading, spacing: 3) {
                             Text(p.symbol)
-                                .font(.system(size: 15, weight: .heavy, design: .rounded))
-                                .foregroundStyle(Theme.ink)
-                            Spacer()
-                            Text(pct(p.pnlPct))
-                                .font(.system(size: 14, weight: .heavy))
-                                .foregroundStyle(Theme.pnlColor(p.pnlPct))
+                                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                                .foregroundStyle(DS.ink)
+                            Text("\(p.qty ?? 0) lot · giriş \(DS.num(p.entryPrice)) · \(p.entryDate ?? "—")")
+                                .font(.system(size: 11))
+                                .foregroundStyle(DS.mut)
                         }
-                        Text("\(p.qty ?? 0) lot · giriş \(num(p.entryPrice)) (\(p.entryDate ?? "—")) · son \(num(p.last))")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.mut)
-                        Text("Değer \(tl(p.value)) · K/Z \(tl(p.pnl))")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.mut)
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 3) {
+                            Text(DS.pct(p.pnlPct))
+                                .font(.system(size: 15, weight: .bold, design: .rounded))
+                                .foregroundStyle(DS.pnl(p.pnlPct))
+                            Text("\(DS.num(p.value, digits: 0)) TL")
+                                .font(.system(size: 11))
+                                .foregroundStyle(DS.mut)
+                        }
                     }
-                    .padding(12)
-                    .background(Theme.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
             }
         }
     }
 
     private func pendingSection(_ rows: [BistPaperOrder]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("Bekleyen emirler")
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: "Bekleyen emirler", trailing: rows.isEmpty ? nil : "10:15 açılış")
             if rows.isEmpty {
-                Text("Bekleyen emir yok").font(.footnote).foregroundStyle(Theme.mut)
-            } else {
-                ForEach(rows) { o in
-                    HStack {
-                        Text(o.side)
-                            .font(.system(size: 10, weight: .heavy))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .foregroundStyle(o.side == "AL" ? profit : Theme.red)
-                            .background((o.side == "AL" ? profit : Theme.red).opacity(0.14))
-                            .clipShape(Capsule())
+                RowCard { Text("Bekleyen emir yok").font(.footnote).foregroundStyle(DS.mut) }
+            }
+            ForEach(rows) { o in
+                let buy = o.side == "AL"
+                RowCard {
+                    HStack(spacing: 12) {
+                        SymbolAvatar(text: o.symbol, size: 36, tint: buy ? DS.lime : DS.red)
                         Text(o.symbol)
-                            .font(.system(size: 14, weight: .heavy))
-                            .foregroundStyle(Theme.ink)
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                            .foregroundStyle(DS.ink)
+                        SignalPill(text: buy ? "AL" : "SAT", color: buy ? DS.lime : DS.red)
                         Spacer()
-                        Text("açılışta · 10:15")
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.mut)
+                        Text("OPERATING")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Color.orange)
                     }
                 }
             }
@@ -189,71 +313,35 @@ struct BistTrendSection: View {
 
     private func tradesSection(_ f: BistPaperFeed) -> some View {
         let rows = f.trades ?? []
-        return VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("Kapanan işlemler")
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: "İşlem geçmişi", trailing: "\(f.closed ?? 0) kapanan")
             if rows.isEmpty {
-                Text("Henüz kapanan işlem yok").font(.footnote).foregroundStyle(Theme.mut)
-            } else {
-                ForEach(rows.prefix(40)) { t in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
+                RowCard { Text("Henüz kapanan işlem yok").font(.footnote).foregroundStyle(DS.mut) }
+            }
+            ForEach(rows.prefix(40)) { t in
+                RowCard {
+                    HStack(spacing: 12) {
+                        SymbolAvatar(text: t.symbol, size: 38, tint: (t.pnl ?? 0) >= 0 ? DS.lime : DS.red)
+                        VStack(alignment: .leading, spacing: 3) {
                             Text(t.symbol)
-                                .font(.system(size: 14, weight: .heavy))
-                                .foregroundStyle(Theme.ink)
-                            Spacer()
-                            Text("\(pct(t.pnlPct)) · \(tl(t.pnl))")
-                                .font(.system(size: 13, weight: .heavy))
-                                .foregroundStyle(Theme.pnlColor(t.pnl))
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(DS.ink)
+                            Text("\(t.entryDate ?? "—") → \(t.exitDate ?? "—") · \(t.qty ?? 0) lot")
+                                .font(.system(size: 11))
+                                .foregroundStyle(DS.mut)
                         }
-                        Text("\(t.entryDate ?? "—") \(num(t.entryPrice)) → \(t.exitDate ?? "—") \(num(t.exitPrice)) · \(t.qty ?? 0) lot")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.mut)
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 3) {
+                            Text(DS.pct(t.pnlPct))
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(DS.pnl(t.pnl))
+                            Text("\(DS.num(t.pnl, digits: 0)) TL")
+                                .font(.system(size: 11))
+                                .foregroundStyle(DS.mut)
+                        }
                     }
-                    .padding(12)
-                    .background(Theme.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
             }
         }
-    }
-
-    // MARK: yardımcılar
-
-    private func sectionTitle(_ s: String) -> some View {
-        Text(s)
-            .font(.system(size: 13, weight: .bold))
-            .foregroundStyle(Theme.mut)
-            .padding(.top, 4)
-    }
-
-    private func stat(_ k: String, _ v: String, color: Color = Theme.ink) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(k)
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(Theme.mut)
-            Text(v)
-                .font(.system(size: 13, weight: .heavy))
-                .foregroundStyle(color)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func num(_ v: Double?) -> String {
-        guard let v else { return "—" }
-        return String(format: "%.2f", v)
-    }
-
-    private func pct(_ v: Double?) -> String {
-        guard let v else { return "—" }
-        return String(format: "%@%.2f%%", v >= 0 ? "+" : "", v)
-    }
-
-    private func tl(_ v: Double?) -> String {
-        guard let v else { return "—" }
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        f.locale = Locale(identifier: "tr_TR")
-        f.maximumFractionDigits = 0
-        return (f.string(from: NSNumber(value: v)) ?? String(format: "%.0f", v)) + " TL"
     }
 }

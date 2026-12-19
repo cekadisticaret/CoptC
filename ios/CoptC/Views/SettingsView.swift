@@ -2,46 +2,111 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
+
+    private var version: String {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+        let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        return b.isEmpty ? v : "\(v) (\(b))"
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text("Profil")
-                        .font(.system(size: 26, weight: .bold, design: .rounded))
-                        .foregroundStyle(Theme.ink)
+                VStack(alignment: .leading, spacing: 16) {
+                    ScreenHeader(lead: "Profil", accent: "& ayarlar", subtitle: "CoptC · BIST ve kripto sinyalleri", icon: "person")
 
+                    GlowCard(glow: DS.lime, glow2: DS.purple) {
+                        HStack(spacing: 14) {
+                            ZStack {
+                                Circle().fill(LinearGradient(gradient: DS.spectrum, startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 62, height: 62)
+                                Image(systemName: "person.fill")
+                                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                                    .foregroundStyle(Color.black)
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Hesabım")
+                                    .font(.system(size: 20, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(DS.ink)
+                                Text("Kağıt portföy · 100.000 TL")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(DS.mut)
+                            }
+                            Spacer()
+                        }
+                    }
+
+                    HStack(spacing: 12) {
+                        LimeCard(padding: 16) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Image(systemName: "chart.bar.fill")
+                                    .foregroundStyle(Color.black)
+                                Text("BIST")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Color.black.opacity(0.7))
+                                Text("Trend-20")
+                                    .font(.system(size: 20, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(Color.black)
+                            }
+                        }
+                        GlowCard(glow: DS.purple, glow2: DS.green, padding: 16) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Image(systemName: "bitcoinsign")
+                                    .foregroundStyle(DS.purple)
+                                Text("Kripto")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(DS.mut)
+                                Text("Scalp 1 dk")
+                                    .font(.system(size: 20, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(DS.ink)
+                            }
+                        }
+                    }
+
+                    SectionLabel(text: "Menü")
                     NavigationLink {
                         SettingsDetailView()
                     } label: {
-                        HStack {
-                            Text("Ayarlar")
-                                .font(.headline.weight(.bold))
-                                .foregroundStyle(Theme.ink)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Theme.mut)
-                        }
-                        .padding(16)
-                        .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        menuRow(icon: "slider.horizontal.3", title: "Ayarlar", detail: "Kaynaklar ve giriş tutarları")
                     }
                     .buttonStyle(.plain)
 
                     Button {
                         Task { await appState.logout() }
                     } label: {
-                        Text("Verileri yenile")
-                            .fontWeight(.semibold)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .foregroundStyle(Theme.lime)
+                        menuRow(icon: "arrow.clockwise", title: "Verileri yenile", detail: "Önbelleği temizle ve yeniden yükle")
                     }
+                    .buttonStyle(.plain)
+
+                    menuRow(icon: "info.circle", title: "Sürüm", detail: version, chevron: false)
                 }
-                .padding(20)
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
             }
-            .background(Theme.bg.ignoresSafeArea())
+            .background(DSBackground())
             .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    private func menuRow(icon: String, title: String, detail: String, chevron: Bool = true) -> some View {
+        RowCard {
+            HStack(spacing: 12) {
+                IconBadge(systemName: icon, size: 40)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(DS.ink)
+                    Text(detail)
+                        .font(.system(size: 11))
+                        .foregroundStyle(DS.mut)
+                }
+                Spacer()
+                if chevron {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(DS.mut)
+                }
+            }
         }
     }
 }
@@ -102,7 +167,7 @@ struct SettingsDetailView: View {
             }
             .padding(20)
         }
-        .background(Theme.bg.ignoresSafeArea())
+        .background(DSBackground())
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
