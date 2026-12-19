@@ -4,13 +4,15 @@ workflows:
     max_build_duration: 60
     instance_type: mac_mini_m2
     integrations:
-      app_store_connect: CoptC
+      app_store_connect: TheChatLive
     environment:
-      groups:
-        - ios_signing
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: tr.deadella.coptc
       vars:
         BUNDLE_ID: tr.deadella.coptc
         XCODE_SCHEME: CoptC
+        APP_STORE_APP_ID: "6802266765"
       xcode: latest
     triggering:
       events:
@@ -35,16 +37,6 @@ workflows:
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.0.22" CoptC/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_VER" CoptC/Info.plist
           echo "plist version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' CoptC/Info.plist) build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' CoptC/Info.plist)"
-      - name: Set up keychain
-        script: keychain initialize
-      - name: Fetch signing files
-        script: |
-          app-store-connect fetch-signing-files "$BUNDLE_ID" \
-            --type IOS_APP_STORE \
-            --create \
-            --certificate-key @env:CERTIFICATE_PRIVATE_KEY
-      - name: Add certificates to keychain
-        script: keychain add-certificates
       - name: Set up code signing
         script: xcode-project use-profiles
       - name: Swift compile check
@@ -69,14 +61,12 @@ workflows:
           xcode-project build-ipa \
             --project "$CM_BUILD_DIR/ios/CoptC.xcodeproj" \
             --scheme "$XCODE_SCHEME"
-      - name: Upload to TestFlight
-        script: |
-          IPA=$(find "$CM_BUILD_DIR" -name "*.ipa" | head -1)
-          echo "IPA: $IPA"
-          app-store-connect publish --path "$IPA"
     artifacts:
       - build/ios/ipa/*.ipa
     publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
       email:
         recipients:
           - cekadisticaret@gmail.com
