@@ -18,8 +18,8 @@ enum APIClientError: LocalizedError {
 
 final class APIClient {
     static let shared = APIClient()
-    static let defaultBaseURL = "https://deadella.com.tr/admin"
-    static let cemapiBaseURL = "https://evdonusum.com/admin"
+    static let defaultBaseURL = "https://macanaliz.online/admin"
+    static let cemapiBaseURL = "https://macanaliz.online/admin"
 
     private let session: URLSession
     private let cookieQueue = DispatchQueue(label: "tr.deadella.coptc.cookies")
@@ -92,6 +92,10 @@ final class APIClient {
             method: "GET",
             timeout: 45
         ))
+    }
+
+    func bistPaper(baseURL: String) async throws -> BistPaperFeed {
+        try decode(try await request(baseURL, path: "/api/mobile/bist-paper", method: "GET", timeout: 30))
     }
 
     func cryptoGainers(baseURL: String, side: String = "up", limit: Int = 80) async throws -> CryptoGainerFeed {

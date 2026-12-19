@@ -3,7 +3,7 @@ import Foundation
 @MainActor
 final class AppState: ObservableObject {
     @Published var selectedTab: BookTab = .cemapi
-    @Published var coptcBaseURL = KeychainHelper.load(key: "baseURL") ?? APIClient.defaultBaseURL
+    @Published var coptcBaseURL = AppState.storedBaseURL()
     @Published var coptcHome: HomeResponse?
     @Published var cemapiHome: HomeResponse?
     @Published var coptcSettings: SettingsResponse?
@@ -32,7 +32,9 @@ final class AppState: ObservableObject {
     @Published var polyAlgoError: String?
     @Published var bistFeed: BistFeed?
     @Published var bistError: String?
-    @Published var bistSide: BistSide = .up
+    @Published var bistSide: BistSide = .trend
+    @Published var bistPaper: BistPaperFeed?
+    @Published var bistPaperError: String?
     @Published var cryptoGainerFeed: CryptoGainerFeed?
     @Published var cryptoGainerError: String?
     @Published var cryptoGainerSide: CryptoGainerSide = .up
@@ -387,7 +389,38 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Eski sunucu adresleri (deadella.com.tr / evdonusum.com) artık CEMAPI paneline gitmiyor.
+    static func storedBaseURL() -> String {
+        guard let saved = KeychainHelper.load(key: "baseURL"), !saved.isEmpty,
+              !saved.contains("deadella.com.tr"), !saved.contains("evdonusum.com") else {
+            return APIClient.defaultBaseURL
+        }
+        return saved
+    }
+
+    func refreshBistPaper(silent: Bool = false) async {
+        if !silent { isLoading = true }
+        defer { if !silent { isLoading = false } }
+        do {
+            let feed = try await APIClient.shared.bistPaper(baseURL: coptcBaseURL)
+            bistPaper = feed
+            if feed.ok == false, let err = feed.error, !err.isEmpty {
+                bistPaperError = err
+            } else {
+                bistPaperError = nil
+            }
+        } catch {
+            if !silent || bistPaper == nil {
+                bistPaperError = error.localizedDescription
+            }
+        }
+    }
+
     func refreshBist(silent: Bool = false) async {
+        if bistSide == .trend {
+            await refreshBistPaper(silent: silent)
+            return
+        }
         if !silent { isLoading = true }
         defer { if !silent { isLoading = false } }
         do {

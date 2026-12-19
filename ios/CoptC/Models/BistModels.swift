@@ -1,6 +1,7 @@
 import Foundation
 
 enum BistSide: String, CaseIterable, Identifiable, Hashable {
+    case trend
     case up
     case wait
 
@@ -8,6 +9,7 @@ enum BistSide: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
+        case .trend: return "Trend-20"
         case .up: return "Yükselecek"
         case .wait: return "Yakın"
         }

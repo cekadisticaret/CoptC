@@ -23,6 +23,9 @@ struct BistTabView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     header
                     sidePicker
+                    if appState.bistSide == .trend {
+                        BistTrendSection(feed: appState.bistPaper, error: appState.bistPaperError)
+                    } else {
                     searchBar
                     if let err = appState.bistError {
                         Text(err).font(.footnote).foregroundStyle(Theme.red)
@@ -45,6 +48,7 @@ struct BistTabView: View {
                         historySection("Geçmiş · 5 saat", rows: feed?.history?.h5?.rows ?? [])
                         historySection("Geçmiş · 10 saat", rows: feed?.history?.h10?.rows ?? [])
                     }
+                    }
                 }
                 .padding(16)
                 .padding(.bottom, 24)
@@ -55,7 +59,7 @@ struct BistTabView: View {
             .task {
                 await appState.refreshBist(silent: true)
                 while !Task.isCancelled {
-                    let warming = appState.bistFeed?.isWarming == true
+                    let warming = appState.bistSide != .trend && appState.bistFeed?.isWarming == true
                     let sec: UInt64 = warming ? 8 : 120
                     try? await Task.sleep(nanoseconds: sec * 1_000_000_000)
                     if Task.isCancelled { break }
@@ -81,6 +85,9 @@ struct BistTabView: View {
     }
 
     private var subtitleLine: String {
+        if appState.bistSide == .trend {
+            return "Trend-20 · en likit 60 hisse · günlük kapanış · 100.000 TL kağıt portföy"
+        }
         var bits: [String] = [feed?.subtitle ?? "BIST 100 · 1 saat · EMA5/13 + RSI5"]
         if feed?.session == true { bits.append("seans açık") }
         else if feed?.session == false { bits.append("seans kapalı") }
