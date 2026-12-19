@@ -3,6 +3,7 @@ import Foundation
 enum BistSide: String, CaseIterable, Identifiable, Hashable {
     case trend
     case up
+    case down
     case wait
 
     var id: String { rawValue }
@@ -11,6 +12,7 @@ enum BistSide: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .trend: return "Trend-20"
         case .up: return "Yükselecek"
+        case .down: return "Düşecek"
         case .wait: return "Yakın"
         }
     }

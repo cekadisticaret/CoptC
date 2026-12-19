@@ -11,25 +11,34 @@ struct MainTabView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            BistTabView()
-                .tabItem { Label("BIST", systemImage: "chart.bar.fill") }
+            BistTabView(mode: .agent)
+                .tabItem { Label("BIST Ajan", systemImage: "cpu") }
                 .tag(0)
+            BistTabView(mode: .scan)
+                .tabItem { Label("BIST", systemImage: "chart.bar.fill") }
+                .tag(1)
+            CryptoAgentView()
+                .tabItem { Label("Kripto Ajan", systemImage: "sparkles") }
+                .tag(2)
             CryptoGainersTabView()
                 .tabItem { Label("Kripto", systemImage: "bitcoinsign.circle.fill") }
-                .tag(1)
+                .tag(3)
             SettingsView()
                 .tabItem { Label("Profil", systemImage: "person.fill") }
-                .tag(2)
+                .tag(4)
         }
         .tint(DS.lime)
         .onReceive(NotificationCenter.default.publisher(for: .coptcOpenBist)) { note in
-            tab = 0
-            if let side = note.object as? String, let s = BistSide(rawValue: side) {
-                appState.bistSide = s
+            let side = note.object as? String
+            if side == nil || side == "trend" {
+                tab = 0
+            } else {
+                if let s = BistSide(rawValue: side ?? ""), s != .trend { appState.bistSide = s }
+                tab = 1
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .coptcOpenCrypto)) { _ in
-            tab = 1
+            tab = 3
         }
         .task { await PushManager.shared.requestAndRegister() }
     }

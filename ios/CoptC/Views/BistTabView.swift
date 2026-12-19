@@ -1,8 +1,14 @@
 import SwiftUI
 
+/// agent: Trend-20 kağıt portföy (BIST Ajan) · scan: Yükselecek / Düşecek / Yakın.
 struct BistTabView: View {
+    enum Mode { case agent, scan }
+    var mode: Mode = .scan
+
     @EnvironmentObject private var appState: AppState
     @State private var query = ""
+
+    private static let scanSides: [BistSide] = [.up, .down, .wait]
 
     private var feed: BistFeed? { appState.bistFeed }
     private var rows: [BistRow] {
@@ -18,13 +24,16 @@ struct BistTabView: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
-                    ScreenHeader(lead: "BIST", accent: appState.bistSide.title,
-                                 subtitle: subtitleLine, icon: "chart.line.uptrend.xyaxis",
-                                 loading: appState.isLoading)
-                    sidePicker
-                    if appState.bistSide == .trend {
+                    if mode == .agent {
+                        ScreenHeader(lead: "BIST", accent: "Ajan",
+                                     subtitle: "Trend-20 · en likit 60 hisse · günlük kapanış · 100.000 TL kağıt portföy",
+                                     icon: "cpu", loading: appState.isLoading)
                         BistTrendSection(feed: appState.bistPaper, error: appState.bistPaperError)
                     } else {
+                        ScreenHeader(lead: "BIST", accent: appState.bistSide.title,
+                                     subtitle: subtitleLine, icon: "chart.line.uptrend.xyaxis",
+                                     loading: appState.isLoading)
+                        sidePicker
                         scanContent
                     }
                 }
@@ -34,17 +43,27 @@ struct BistTabView: View {
             }
             .background(DSBackground())
             .toolbar(.hidden, for: .navigationBar)
-            .refreshable { await appState.refreshBist() }
+            .refreshable { await reload(silent: false) }
             .task {
-                await appState.refreshBist(silent: true)
+                if mode == .scan && appState.bistSide == .trend { appState.bistSide = .up }
+                await reload(silent: true)
                 while !Task.isCancelled {
-                    let warming = appState.bistSide != .trend && appState.bistFeed?.isWarming == true
+                    let warming = mode == .scan && appState.bistFeed?.isWarming == true
                     let sec: UInt64 = warming ? 8 : 120
                     try? await Task.sleep(nanoseconds: sec * 1_000_000_000)
                     if Task.isCancelled { break }
-                    await appState.refreshBist(silent: true)
+                    await reload(silent: true)
                 }
             }
+        }
+    }
+
+    private func reload(silent: Bool) async {
+        if mode == .agent {
+            await appState.refreshBistPaper(silent: silent)
+        } else {
+            if appState.bistSide == .trend { appState.bistSide = .up }
+            await appState.refreshBist(silent: silent)
         }
     }
 
@@ -80,8 +99,8 @@ struct BistTabView: View {
     private var scanSummary: some View {
         GlowCard(glow: DS.lime, glow2: DS.purple) {
             VStack(alignment: .leading, spacing: 14) {
-                CardTitle(icon: appState.bistSide == .up ? "arrow.up.right" : "scope",
-                          title: appState.bistSide == .up ? "Yükselme sinyalleri" : "Kesişime yakın",
+                CardTitle(icon: appState.bistSide == .up ? "arrow.up.right" : appState.bistSide == .down ? "arrow.down.right" : "scope",
+                          title: appState.bistSide == .up ? "Yükselme sinyalleri" : appState.bistSide == .down ? "Düşüş sinyalleri" : "Kesişime yakın",
                           trailing: feed?.session == true ? "seans açık" : "seans kapalı")
                 HStack(alignment: .firstTextBaseline) {
                     BigNumber(value: "\(rows.count)", unit: "hisse", size: 48)
@@ -107,9 +126,9 @@ struct BistTabView: View {
     }
 
     private var sidePicker: some View {
-        PillTabs(items: BistSide.allCases, selection: $appState.bistSide, title: { $0.title })
-            .onChange(of: appState.bistSide) { _ in
-                Task { await appState.refreshBist() }
+        PillTabs(items: Self.scanSides, selection: $appState.bistSide, title: { $0.title })
+            .onChange(of: appState.bistSide) { side in
+                if side != .trend { Task { await appState.refreshBist() } }
             }
     }
 
@@ -129,9 +148,11 @@ struct BistTabView: View {
         if feed?.session == false {
             return "Seans kapalı — BIST 09:50'de açılır. Geçmiş sinyaller altta."
         }
-        return appState.bistSide == .wait
-            ? "Yakın aday yok"
-            : "Bu saatte yükselme sinyali yok — Yakın sekmesine bak"
+        switch appState.bistSide {
+        case .wait: return "Yakın aday yok"
+        case .down: return "Bu saatte düşüş sinyali yok"
+        default: return "Bu saatte yükselme sinyali yok — Yakın sekmesine bak"
+        }
     }
 
     private func historySection(_ title: String, rows: [BistHistRow]) -> some View {

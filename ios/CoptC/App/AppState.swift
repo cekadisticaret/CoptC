@@ -32,7 +32,7 @@ final class AppState: ObservableObject {
     @Published var polyAlgoError: String?
     @Published var bistFeed: BistFeed?
     @Published var bistError: String?
-    @Published var bistSide: BistSide = .trend
+    @Published var bistSide: BistSide = .up
     @Published var bistPaper: BistPaperFeed?
     @Published var bistPaperError: String?
     @Published var cryptoGainerFeed: CryptoGainerFeed?
