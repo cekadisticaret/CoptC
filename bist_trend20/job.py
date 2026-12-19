@@ -18,14 +18,25 @@ from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import trend20_core as core  # noqa: E402
+
+
+class _LazyCore:
+    """pandas'ı yalnız sinyal/doldurma işinde yükle; API özeti (summary) pandas'sız kalsın."""
+
+    def __getattr__(self, name):
+        import trend20_core
+        return getattr(trend20_core, name)
+
+
+core = _LazyCore()
+K = 20
 
 TZ = ZoneInfo("Europe/Istanbul")
 PRICES = os.path.join(HERE, "data", "prices")
 SIGNALS = os.path.join(HERE, "signals.json")
 PAPER = os.path.join(HERE, "paper.json")
 START_CASH = 100_000.0
-COST = core.COST  # tek yön %0,2
+COST = 0.002  # tek yön %0,2 (trend20_core.COST ile aynı)
 UA = {"User-Agent": "Mozilla/5.0"}
 
 
@@ -108,7 +119,7 @@ def run_signal() -> None:
         "xu100": round(float(xu.iloc[-1]), 2), "xu100_sma100": round(xu_sma, 2),
         "xu100_on": bool(xu.iloc[-1] > xu_sma),
         "al": [row(s) for s in buys], "sat": [row(s) for s in sells], "tut": [row(s) for s in keep],
-        "slots": f"{len(keep) + len(buys)}/{core.K}",
+        "slots": f"{len(keep) + len(buys)}/{K}",
         "rules": "Giriş: kapanış>SMA100, SMA50>SMA200, XU100>SMA100 · Çıkış: kapanış<SMA100 · 20 slot, eşit ağırlık",
     }
     _dump(SIGNALS, sig)
