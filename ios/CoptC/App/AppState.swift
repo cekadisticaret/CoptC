@@ -35,6 +35,8 @@ final class AppState: ObservableObject {
     @Published var bistSide: BistSide = .up
     @Published var bistPaper: BistPaperFeed?
     @Published var bistPaperError: String?
+    @Published var cryptoAgent: CryptoAgentFeed?
+    @Published var cryptoAgentError: String?
     @Published var cryptoGainerFeed: CryptoGainerFeed?
     @Published var cryptoGainerError: String?
     @Published var cryptoGainerSide: CryptoGainerSide = .up
@@ -414,6 +416,20 @@ final class AppState: ObservableObject {
             if !silent || bistPaper == nil {
                 bistPaperError = error.localizedDescription
             }
+        }
+    }
+
+    func refreshCryptoAgent(silent: Bool = false) async {
+        if !silent { isLoading = true }
+        defer { if !silent { isLoading = false } }
+        let url = coptcBaseURL
+        do {
+            let feed = try await Task { try await APIClient.shared.cryptoAgent(baseURL: url) }.value
+            cryptoAgent = feed
+            cryptoAgentError = (feed.ok == false) ? (feed.error ?? "Veri alınamadı") : nil
+        } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
+            if !silent || cryptoAgent == nil { cryptoAgentError = error.localizedDescription }
         }
     }
 

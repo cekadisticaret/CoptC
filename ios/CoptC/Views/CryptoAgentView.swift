@@ -1,46 +1,40 @@
 import SwiftUI
 
-/// Kripto Ajan — kripto kağıt portföy algoritması hazırlanıyor; şimdilik yer tutucu.
+enum CryptoAgentSide: String, CaseIterable, Hashable {
+    case lev, spot
+    var title: String { self == .lev ? "Kaldıraçlı" : "Kaldıraçsız" }
+}
+
+/// Kripto Ajan — iki kağıt hesap: Kaldıraç Trend-50 (200 USDT × 10x) ve Kripto Trend (kaldıraçsız).
 struct CryptoAgentView: View {
+    @EnvironmentObject private var appState: AppState
+    @State private var side: CryptoAgentSide = .lev
+
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     ScreenHeader(lead: "Kripto", accent: "Ajan",
-                                 subtitle: "Kripto kağıt portföy · algoritma hazırlanıyor",
-                                 icon: "sparkles")
-                    GlowCard(glow: DS.purple, glow2: DS.lime) {
-                        VStack(alignment: .leading, spacing: 16) {
-                            IconBadge(systemName: "hourglass", size: 48, tint: DS.lime, ring: DS.lime.opacity(0.6))
-                            BigNumber(value: "Yakında", size: 44)
-                            Text("BIST Ajan'daki gibi: algoritma sinyal üretecek, işlemler kağıt üzerinde açılıp kapanacak, sonuçlar burada görünecek.")
-                                .font(.system(size: 13))
-                                .foregroundStyle(DS.mut)
+                                 subtitle: side == .lev
+                                    ? "Kaldıraç Trend-50 · BTC/ETH · 200 USDT × 10x · günlük kapanış 03:00"
+                                    : "Kripto Trend · kaldıraçsız · BTC/ETH çekirdek + 20 coin kırılım",
+                                 icon: "sparkles", loading: appState.isLoading)
+                    PillTabs(items: CryptoAgentSide.allCases, selection: $side, title: { $0.title })
+                    if let err = appState.cryptoAgentError {
+                        Text(err).font(.footnote).foregroundStyle(DS.red)
+                    }
+                    if appState.cryptoAgent == nil && appState.cryptoAgentError == nil {
+                        GlowCard {
+                            HStack(spacing: 12) {
+                                ProgressView().tint(DS.lime)
+                                Text("Yükleniyor…").font(.subheadline).foregroundStyle(DS.mut)
+                            }
                         }
                     }
-                    HStack(spacing: 12) {
-                        LimeCard(padding: 16) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Image(systemName: "arrow.up.right").foregroundStyle(Color.black)
-                                Text("Sinyaller")
-                                    .font(.system(size: 18, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(Color.black)
-                                Text("AL / SAT")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(Color.black.opacity(0.6))
-                            }
-                        }
-                        GlowCard(glow: DS.green, glow2: DS.purple, padding: 16) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Image(systemName: "chart.pie.fill").foregroundStyle(DS.purple)
-                                Text("Portföy")
-                                    .font(.system(size: 18, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(DS.ink)
-                                Text("kağıt işlem")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(DS.mut)
-                            }
-                        }
+                    if side == .lev, let a = appState.cryptoAgent?.kaldirac {
+                        LevAccountSection(a: a)
+                    } else if side == .spot, let a = appState.cryptoAgent?.spot {
+                        SpotAccountSection(a: a)
                     }
                 }
                 .padding(.horizontal, 18)
@@ -49,6 +43,279 @@ struct CryptoAgentView: View {
             }
             .background(DSBackground())
             .toolbar(.hidden, for: .navigationBar)
+            .refreshable { await appState.refreshCryptoAgent() }
+            .task {
+                await appState.refreshCryptoAgent(silent: true)
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                    if Task.isCancelled { break }
+                    await appState.refreshCryptoAgent(silent: true)
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .coptcOpenAgent)) { note in
+                if let s = note.object as? String { side = s == "spot" ? .spot : .lev }
+            }
+        }
+    }
+}
+
+private func usdt(_ v: Double?, _ d: Int = 2) -> String { DS.num(v, digits: d) }
+
+private func shortDate(_ s: String?) -> String {
+    guard let s, s.count >= 10 else { return s ?? "—" }
+    let p = s.prefix(10).split(separator: "-")
+    return p.count == 3 ? "\(p[2]).\(p[1]).\(p[0].suffix(2))" : String(s.prefix(10))
+}
+
+private func chip(_ k: String, _ v: String) -> some View {
+    VStack(alignment: .leading, spacing: 3) {
+        Text(k).font(.system(size: 10, weight: .medium)).foregroundStyle(DS.mut)
+        Text(v)
+            .font(.system(size: 13, weight: .semibold, design: .rounded))
+            .foregroundStyle(DS.ink)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+    }
+    .padding(.horizontal, 12)
+    .padding(.vertical, 10)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.35)))
+}
+
+// MARK: - Kaldıraçlı
+
+struct LevAccountSection: View {
+    let a: LevAccount
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let e = a.error, a.ok == false { Text(e).font(.footnote).foregroundStyle(DS.red) }
+            GlowCard(glow: DS.lime, glow2: DS.purple) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        IconBadge(systemName: "bolt.fill", size: 44, tint: DS.lime, ring: DS.lime.opacity(0.6))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Kağıt kasa · 10x").font(.system(size: 13)).foregroundStyle(DS.mut)
+                            Text("Başlangıç \(usdt(a.baslangicKasa, 0)) USDT · \(shortDate(a.baslangic))")
+                                .font(.system(size: 11)).foregroundStyle(DS.mut)
+                        }
+                        Spacer()
+                        if a.durdur == true { SignalPill(text: "DUR", color: DS.red, filled: true) }
+                    }
+                    BigNumber(value: usdt(a.ozkaynak, 0), unit: "USDT", size: 48)
+                    HStack(spacing: 8) {
+                        Text(DS.pct(a.pnlPct)).font(.system(size: 14, weight: .bold)).foregroundStyle(DS.pnl(a.pnlPct))
+                        Text("\(usdt(a.pnl)) USDT").font(.system(size: 13)).foregroundStyle(DS.mut)
+                    }
+                    HStack(spacing: 10) {
+                        chip("Kasa", usdt(a.kasa, 0))
+                        chip("Açık k/z", usdt(a.acikKar))
+                        chip("Teminat", "\(usdt(a.kullanilanTeminat, 0))/400")
+                    }
+                }
+            }
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(["BTC", "ETH"], id: \.self) { c in coinTile(c) }
+            }
+            section("Açık pozisyonlar", trailing: "\((a.acik ?? []).count)/2") {
+                if (a.acik ?? []).isEmpty {
+                    RowCard {
+                        Text("Açık pozisyon yok · bir sonraki SMA50 kesişimi bekleniyor (günlük kapanış 03:00)")
+                            .font(.footnote).foregroundStyle(DS.mut)
+                    }
+                }
+                ForEach(a.acik ?? []) { t in tradeRow(t) }
+            }
+            if let bars = barsData, !bars.isEmpty {
+                GlowCard(glow: DS.green, glow2: DS.purple) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        CardTitle(icon: "chart.bar.xaxis", title: "Son işlemler", trailing: "USDT")
+                        GradientBars(bars: bars, height: 140)
+                    }
+                }
+            }
+            section("İşlem geçmişi", trailing: "\(a.kapananN ?? 0) kapanan\(a.isabet.map { " · isabet %\(Int($0))" } ?? "")") {
+                if (a.kapanan ?? []).isEmpty {
+                    RowCard { Text("Henüz kapanan işlem yok").font(.footnote).foregroundStyle(DS.mut) }
+                }
+                ForEach(a.kapanan ?? []) { t in tradeRow(t) }
+            }
+            if let r = a.kurallar {
+                Text(r).font(.system(size: 10)).foregroundStyle(DS.mut).padding(.horizontal, 4)
+            }
+        }
+    }
+
+    private var barsData: [GradientBars.Bar]? {
+        let rows = (a.kapanan ?? []).prefix(8)
+        return rows.reversed().map { .init(id: $0.id, label: $0.coin, value: $0.pnl ?? 0) }
+    }
+
+    private func coinTile(_ c: String) -> some View {
+        let info = a.coins?[c]
+        let up = info?.trend == "YUKARI"
+        let content = VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(c).font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .foregroundStyle(up ? Color.black : DS.ink)
+                Spacer()
+                Image(systemName: up ? "arrow.up.right" : "arrow.down.right")
+                    .foregroundStyle(up ? Color.black : DS.red)
+            }
+            Text(usdt(a.fiyatlar?[c] ?? info?.kapanis, 0))
+                .font(.system(size: 24, weight: .semibold, design: .rounded))
+                .foregroundStyle(up ? Color.black : DS.ink)
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+            Text("SMA50 \(usdt(info?.sma50, 0)) · \(up ? "üstünde" : "altında")")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(up ? Color.black.opacity(0.65) : DS.mut)
+        }
+        return Group {
+            if up { LimeCard(padding: 14) { content } } else { GlowCard(glow: DS.red, glow2: DS.purple, padding: 14) { content } }
+        }
+    }
+
+    private func tradeRow(_ t: LevTrade) -> some View {
+        RowCard {
+            HStack(spacing: 12) {
+                SymbolAvatar(text: t.coin, size: 42, tint: t.isLong ? DS.lime : DS.red)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(t.coin).font(.system(size: 15, weight: .semibold, design: .rounded)).foregroundStyle(DS.ink)
+                        SignalPill(text: t.yon ?? "", color: t.isLong ? DS.lime : DS.red)
+                        if t.acik != true, let n = t.neden {
+                            Text(n).font(.system(size: 10)).foregroundStyle(n == "stop" ? Color.orange : DS.mut)
+                        }
+                    }
+                    Text(t.acik == true
+                         ? "Giriş \(usdt(t.girisFiyat)) · stop \(usdt(t.stop)) · \(shortDate(t.giris))"
+                         : "\(usdt(t.girisFiyat)) → \(usdt(t.cikisFiyat)) · \(shortDate(t.giris))–\(shortDate(t.cikis))")
+                        .font(.system(size: 11)).foregroundStyle(DS.mut).lineLimit(1).minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 4)
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text("\(usdt(t.shownPnl)) $")
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .foregroundStyle(DS.pnl(t.shownPnl))
+                    if t.acik == true {
+                        Text("anlık \(usdt(t.sonFiyat))").font(.system(size: 10)).foregroundStyle(DS.mut)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func section<C: View>(_ title: String, trailing: String?, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: title, trailing: trailing)
+            content()
+        }
+    }
+}
+
+// MARK: - Kaldıraçsız
+
+struct SpotAccountSection: View {
+    let a: SpotAccount
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let e = a.error, a.ok == false { Text(e).font(.footnote).foregroundStyle(DS.red) }
+            GlowCard(glow: DS.green, glow2: DS.lime) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        IconBadge(systemName: "leaf.fill", size: 44, tint: DS.lime, ring: DS.lime.opacity(0.6))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Kağıt portföy · kaldıraçsız").font(.system(size: 13)).foregroundStyle(DS.mut)
+                            Text("Başlangıç \(usdt(a.baslangicKasa, 0)) USDT").font(.system(size: 11)).foregroundStyle(DS.mut)
+                        }
+                    }
+                    BigNumber(value: usdt(a.deger, 0), unit: "USDT", size: 48)
+                    HStack(spacing: 8) {
+                        Text(DS.pct(a.pnlPct)).font(.system(size: 14, weight: .bold)).foregroundStyle(DS.pnl(a.pnlPct))
+                        Text("\(usdt(a.pnl, 0)) USDT").font(.system(size: 13)).foregroundStyle(DS.mut)
+                    }
+                    HStack(spacing: 10) {
+                        chip("Nakit", usdt(a.nakit, 0))
+                        chip("Coinlerde", usdt(a.yatirim, 0))
+                        chip("Pozisyon", "\((a.poz ?? []).count)")
+                    }
+                }
+            }
+            GlowCard {
+                VStack(alignment: .leading, spacing: 16) {
+                    CardTitle(icon: "chart.pie.fill", title: "Doluluk", trailing: a.btcIzin == true ? "kırılım açık" : "kırılım kapalı")
+                    GradientRing(progress: (a.dolulukPct ?? 0) / 100, lineWidth: 20,
+                                 center: "%\(Int(a.dolulukPct ?? 0))", caption: "yatırımda")
+                        .frame(width: 170, height: 170)
+                        .frame(maxWidth: .infinity)
+                    HStack(spacing: 10) {
+                        ForEach(["BTC", "ETH"], id: \.self) { c in
+                            let i = a.cekirdek?[c]
+                            chip("\(c) · \(i?.durum ?? "—")", "SMA50 \(usdt(i?.sma50, 0))")
+                        }
+                    }
+                    Text(a.btcIzin == true
+                         ? "BTC SMA100 üstünde: 20 coinde kırılım girişlerine izin var."
+                         : "BTC SMA100 (\(usdt(a.btcSma100, 0))) altında: yeni kırılım girişi yok, para USDT'de bekliyor.")
+                        .font(.system(size: 11)).foregroundStyle(DS.mut)
+                }
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                SectionLabel(text: "Pozisyonlar", trailing: "\((a.poz ?? []).count)")
+                if (a.poz ?? []).isEmpty {
+                    RowCard { Text("Portföy tamamen USDT'de").font(.footnote).foregroundStyle(DS.mut) }
+                }
+                ForEach(a.poz ?? []) { p in
+                    RowCard {
+                        HStack(spacing: 12) {
+                            SymbolAvatar(text: p.coin, size: 42)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(p.coin).font(.system(size: 15, weight: .semibold, design: .rounded)).foregroundStyle(DS.ink)
+                                Text("Giriş \(usdt(p.giris, 4)) · \(shortDate(p.tarih))").font(.system(size: 11)).foregroundStyle(DS.mut)
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 3) {
+                                Text(DS.pct(p.karPct)).font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(DS.pnl(p.karPct))
+                                Text("\(usdt(p.deger, 0)) $").font(.system(size: 11)).foregroundStyle(DS.mut)
+                            }
+                        }
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                SectionLabel(text: "İşlem geçmişi", trailing: "\(a.satisN ?? 0) satış\(a.isabet.map { " · isabet %\(Int($0))" } ?? "")")
+                if (a.defter ?? []).isEmpty {
+                    RowCard { Text("Henüz işlem yok").font(.footnote).foregroundStyle(DS.mut) }
+                }
+                ForEach(a.defter ?? []) { t in
+                    let buy = t.islem == "AL"
+                    RowCard {
+                        HStack(spacing: 12) {
+                            SymbolAvatar(text: t.coin, size: 38, tint: buy ? DS.lime : DS.red)
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(t.coin).font(.system(size: 14, weight: .semibold)).foregroundStyle(DS.ink)
+                                    SignalPill(text: buy ? "AL" : "SAT", color: buy ? DS.lime : DS.red)
+                                }
+                                Text("\(shortDate(t.tarih)) · \(usdt(t.fiyat, 4))").font(.system(size: 11)).foregroundStyle(DS.mut)
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 3) {
+                                if let k = t.karPct {
+                                    Text(DS.pct(k)).font(.system(size: 14, weight: .bold)).foregroundStyle(DS.pnl(k))
+                                }
+                                Text("\(usdt(t.usdt, 0)) $").font(.system(size: 11)).foregroundStyle(DS.mut)
+                            }
+                        }
+                    }
+                }
+            }
+            if let r = a.kurallar {
+                Text(r).font(.system(size: 10)).foregroundStyle(DS.mut).padding(.horizontal, 4)
+            }
         }
     }
 }

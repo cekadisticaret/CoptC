@@ -74,6 +74,12 @@ struct SettingsView: View {
                             Divider().overlay(DS.line)
                             pushToggle(icon: "bitcoinsign", title: "Kripto scalp uyarıları",
                                        detail: "1 dakikalık yeni AL/SAT sinyalleri", isOn: $push.cryptoOn)
+                            Divider().overlay(DS.line)
+                            pushToggle(icon: "bolt.fill", title: "Kripto Ajan · Kaldıraçlı",
+                                       detail: "Trend-50 pozisyon açılış, kapanış ve stop", isOn: $push.agentOn)
+                            Divider().overlay(DS.line)
+                            pushToggle(icon: "leaf.fill", title: "Kripto Ajan · Kaldıraçsız",
+                                       detail: "Kripto Trend alım ve satımları", isOn: $push.spotOn)
                         }
                     }
                     if push.status == .denied {

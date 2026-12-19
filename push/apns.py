@@ -98,7 +98,7 @@ def register(token: str, env: str = "production", prefs: dict | None = None) -> 
         cur = d.get(token) or {"added": int(time.time())}
         cur.update(env=env, seen=int(time.time()))
         if isinstance(prefs, dict):
-            cur["prefs"] = {k: bool(v) for k, v in prefs.items() if k in ("trend", "up", "crypto")}
+            cur["prefs"] = {k: bool(v) for k, v in prefs.items() if k in ("trend", "up", "crypto", "agent", "spot")}
         d[token] = cur
     _devices_rw(up)
     return True

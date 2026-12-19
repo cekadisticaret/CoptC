@@ -20,6 +20,12 @@ final class PushManager: NSObject, ObservableObject, UNUserNotificationCenterDel
     @Published var cryptoOn: Bool = UserDefaults.standard.object(forKey: "push.crypto") as? Bool ?? true {
         didSet { UserDefaults.standard.set(cryptoOn, forKey: "push.crypto") }
     }
+    @Published var agentOn: Bool = UserDefaults.standard.object(forKey: "push.agent") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(agentOn, forKey: "push.agent") }
+    }
+    @Published var spotOn: Bool = UserDefaults.standard.object(forKey: "push.spot") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(spotOn, forKey: "push.spot") }
+    }
     private var token: String {
         get { UserDefaults.standard.string(forKey: "push.token") ?? "" }
         set { UserDefaults.standard.set(newValue, forKey: "push.token") }
@@ -64,7 +70,7 @@ final class PushManager: NSObject, ObservableObject, UNUserNotificationCenterDel
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body: [String: Any] = ["token": token, "env": env, "prefs": ["trend": trendOn, "up": upOn, "crypto": cryptoOn]]
+        let body: [String: Any] = ["token": token, "env": env, "prefs": ["trend": trendOn, "up": upOn, "crypto": cryptoOn, "agent": agentOn, "spot": spotOn]]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         do {
             let (_, resp) = try await URLSession.shared.data(for: req)
@@ -89,7 +95,9 @@ final class PushManager: NSObject, ObservableObject, UNUserNotificationCenterDel
         let side = info["side"] as? String
         let tab = info["tab"] as? String
         Task { @MainActor in
-            if tab == "crypto" {
+            if tab == "crypto-agent" {
+                NotificationCenter.default.post(name: .coptcOpenAgent, object: side)
+            } else if tab == "crypto" {
                 NotificationCenter.default.post(name: .coptcOpenCrypto, object: nil)
             } else {
                 NotificationCenter.default.post(name: .coptcOpenBist, object: side)
@@ -102,6 +110,7 @@ final class PushManager: NSObject, ObservableObject, UNUserNotificationCenterDel
 extension Notification.Name {
     static let coptcOpenBist = Notification.Name("coptcOpenBist")
     static let coptcOpenCrypto = Notification.Name("coptcOpenCrypto")
+    static let coptcOpenAgent = Notification.Name("coptcOpenAgent")
 }
 
 final class CoptCAppDelegate: NSObject, UIApplicationDelegate {

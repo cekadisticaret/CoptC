@@ -40,6 +40,9 @@ struct MainTabView: View {
         .onReceive(NotificationCenter.default.publisher(for: .coptcOpenCrypto)) { _ in
             tab = 3
         }
+        .onReceive(NotificationCenter.default.publisher(for: .coptcOpenAgent)) { _ in
+            tab = 2
+        }
         .task { await PushManager.shared.requestAndRegister() }
     }
 

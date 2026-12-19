@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Kripto Ajan · Kaldıraç Trend-50 kağıt hesap işi.
+
+  python3 job.py daily    # her gün 00:05 UTC (03:05 TSİ): günlük kapanıştan defteri yeniden hesapla
+  python3 job.py watch    # saatte bir: canlı fiyatla açık kâr/zarar + stop uyarısı
+  python3 job.py status   # özet (API ile aynı)
+
+Kurallar kaldirac_core.py'de (kaldirac_trend.py'nin birebir kopyası). Kağıt hesap yalnız
+başlangıç gününden sonra açılan işlemleri sayar; o gün açık olan eski pozisyonlara girilmez.
+Dosya: state.json
+"""
+from __future__ import annotations
+
+import fcntl, json, os, sys, time, urllib.request
+from datetime import datetime, timezone
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+STATE = os.path.join(HERE, "state.json")
+START = os.getenv("KRIPTO_AJAN_START") or "2026-12-20"
+KASA, DUR, MARGIN, LEV = 3000.0, 2000.0, 200.0, 10
+NOT = MARGIN * LEV
+FEE = 0.0005
+FUND_L, FUND_S = 0.11 / 365, -0.03 / 365
+COINS = ("BTC", "ETH")
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+def load() -> dict:
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {"baslangic": START, "defter": [], "kasa": KASA, "zirve": KASA, "bildirilen": []}
+
+
+def save(st: dict) -> None:
+    tmp = STATE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(st, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, STATE)
+
+
+def _notify(title: str, body: str) -> None:
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "push"))
+        import apns
+        apns.safe_send(title, body, kind="agent", data={"tab": "crypto-agent", "side": "lev"})
+    except Exception as e:  # noqa: BLE001
+        print("bildirim gönderilemedi", e, flush=True)
+
+
+def _fmt(x) -> str:
+    return f"{float(x):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _mark(t: dict, px: float) -> float:
+    """Açık işlemin canlı kâr/zararı (komisyon iki yön + fonlama dahil, teminatla sınırlı)."""
+    d = 1 if t["yon"] == "LONG" else -1
+    days = max((time.time() - datetime.fromisoformat(t["giris"].replace("Z", "+00:00")).timestamp()) / 86400, 0)
+    ret = d * (px / float(t["giris_fiyat"]) - 1)
+    pnl = NOT * (ret - 2 * FEE - (FUND_L if d > 0 else FUND_S) * days)
+    return round(max(pnl, -MARGIN), 2)
+
+
+def live_prices() -> dict:
+    out = {}
+    for c in COINS:
+        try:
+            u = f"https://fapi.binance.com/fapi/v1/premiumIndex?symbol={c}USDT"
+            j = json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=15).read())
+            out[c] = float(j["markPrice"])
+        except Exception as e:  # noqa: BLE001
+            print("fiyat alınamadı", c, e, flush=True)
+    return out
+
+
+def run_daily() -> None:
+    import pandas as pd
+    import kaldirac_core as core
+    st = load()
+    bas = pd.Timestamp(st.get("baslangic") or START)
+    eski = {(t["coin"], t["giris"], t["yon"]): t for t in st.get("defter") or []}
+    rows, coins = [], {}
+    for coin in COINS:
+        df = core.fetch(coin, "binance")
+        T = core.trades(df)
+        sma = float(df.c.rolling(core.SMA_N).mean().iloc[-1])
+        coins[coin] = {"kapanis": round(float(df.c.iloc[-1]), 2), "sma50": round(sma, 2),
+                       "trend": "YUKARI" if df.c.iloc[-1] > sma else "ASAGI", "bar": str(df.index[-1].date())}
+        if len(T):
+            T.insert(0, "coin", coin)
+            rows.append(T[T.giris >= bas])
+    defter = []
+    if rows:
+        Y = pd.concat(rows).sort_values("giris")
+        defter = json.loads(Y.to_json(orient="records", date_format="iso"))
+    kapali = sum(t["pnl"] for t in defter if not t["acik"])
+    st.update(defter=defter, kasa=round(KASA + kapali, 2), coins=coins, gunluk_at=_now())
+
+    # bildirimler: yeni açılan / kapanan işlemler
+    sent = set(st.get("bildirilen") or [])
+    for t in defter:
+        key_open = f"open:{t['coin']}:{t['giris']}:{t['yon']}"
+        if key_open not in sent:
+            sent.add(key_open)
+            _notify(f"Kripto Ajan: {t['coin']} {t['yon']} açıldı",
+                    f"Giriş {_fmt(t['giris_fiyat'])} · stop {_fmt(t['stop'])} · 200 USDT × 10x")
+        if not t["acik"]:
+            key_close = f"close:{t['coin']}:{t['giris']}:{t['yon']}"
+            if key_close not in sent:
+                sent.add(key_close)
+                neden = {"stop": "stop oldu", "ters kesişim": "ters kesişimle kapandı",
+                         "likidasyon": "likidasyon"}.get(t["neden"], t["neden"])
+                _notify(f"Kripto Ajan: {t['coin']} {t['yon']} {neden}",
+                        f"Çıkış {_fmt(t['cikis_fiyat'])} · {t['pnl']:+.2f} USDT")
+    st["bildirilen"] = sorted(sent)
+    _mark_all(st)
+    save(st)
+    acik = [f"{t['coin']} {t['yon']}" for t in defter if t["acik"]]
+    print(f"{_now()} defter {len(defter)} kasa {st['kasa']} açık {acik} {coins}", flush=True)
+
+
+def _mark_all(st: dict, prices: dict | None = None) -> None:
+    prices = prices if prices is not None else live_prices()
+    acik_kar = 0.0
+    for t in st.get("defter") or []:
+        if t["acik"] and t["coin"] in prices:
+            t["son_fiyat"] = round(prices[t["coin"]], 2)
+            t["canli_pnl"] = _mark(t, prices[t["coin"]])
+            acik_kar += t["canli_pnl"]
+        elif t["acik"]:
+            acik_kar += float(t.get("canli_pnl", t["pnl"]))
+    st["acik_kar"] = round(acik_kar, 2)
+    eq = st.get("kasa", KASA) + acik_kar
+    st["zirve"] = round(max(float(st.get("zirve", KASA)), eq), 2)
+    durdur = eq < st["zirve"] - DUR
+    if durdur and not st.get("durdur"):
+        _notify("Kripto Ajan: zarar sınırı aşıldı", f"Kasa zirveden {DUR:.0f} USDT düştü, sistem durdurulmalı")
+    st["durdur"] = bool(durdur)
+    st["fiyatlar"] = {k: round(v, 2) for k, v in prices.items()}
+    st["fiyat_at"] = _now()
+
+
+def run_watch() -> None:
+    st = load()
+    prices = live_prices()
+    sent = set(st.get("bildirilen") or [])
+    for t in st.get("defter") or []:
+        px = prices.get(t["coin"])
+        if not t["acik"] or px is None:
+            continue
+        hit = px <= float(t["stop"]) if t["yon"] == "LONG" else px >= float(t["stop"])
+        key = f"stopwarn:{t['coin']}:{t['giris']}:{t['yon']}"
+        if hit and key not in sent:
+            sent.add(key)
+            _notify(f"Kripto Ajan: {t['coin']} {t['yon']} stop seviyesinde",
+                    f"Fiyat {_fmt(px)} · stop {_fmt(t['stop'])} · işlem 03:00 kapanışında defterden düşülür")
+    st["bildirilen"] = sorted(sent)
+    _mark_all(st, prices)
+    save(st)
+
+
+def summary() -> dict:
+    st = load()
+    defter = st.get("defter") or []
+    acik = [t for t in defter if t.get("acik")]
+    kapali = [t for t in defter if not t.get("acik")]
+    kasa = float(st.get("kasa", KASA))
+    acik_kar = float(st.get("acik_kar", 0))
+    win = [t for t in kapali if t["pnl"] > 0]
+    return {
+        "ok": True, "algo": "Kaldıraç Trend-50", "baslangic": st.get("baslangic", START),
+        "baslangic_kasa": KASA, "kasa": round(kasa, 2), "acik_kar": round(acik_kar, 2),
+        "ozkaynak": round(kasa + acik_kar, 2), "pnl": round(kasa + acik_kar - KASA, 2),
+        "pnl_pct": round((kasa + acik_kar - KASA) / KASA * 100, 2),
+        "zirve": st.get("zirve", KASA), "durdur": bool(st.get("durdur")),
+        "teminat": MARGIN, "kaldirac": LEV, "kullanilan_teminat": MARGIN * len(acik),
+        "acik": acik, "kapanan": list(reversed(kapali))[:60], "kapanan_n": len(kapali),
+        "isabet": round(len(win) / len(kapali) * 100, 1) if kapali else None,
+        "coins": st.get("coins") or {}, "fiyatlar": st.get("fiyatlar") or {},
+        "gunluk_at": st.get("gunluk_at"), "fiyat_at": st.get("fiyat_at"),
+        "kurallar": "BTC ve ETH · günlük kapanış (03:00) SMA50 yukarı kesişim LONG, aşağı SHORT · "
+                    "200 USDT × 10x · stop %5 · kâr al yok, ters kesişimde çevir · "
+                    "kasa 3.000 USDT, zirveden 2.000 düşüşte dur",
+    }
+
+
+def _locked(fn):
+    with open(STATE + ".lock", "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        fn()
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
+    if cmd == "daily":
+        _locked(run_daily)
+    elif cmd == "watch":
+        _locked(run_watch)
+    else:
+        print(json.dumps(summary(), ensure_ascii=False, indent=1)[:3000])

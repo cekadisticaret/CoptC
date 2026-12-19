@@ -98,6 +98,10 @@ final class APIClient {
         try decode(try await request(baseURL, path: "/api/mobile/bist-paper", method: "GET", timeout: 30))
     }
 
+    func cryptoAgent(baseURL: String) async throws -> CryptoAgentFeed {
+        try decode(try await request(baseURL, path: "/api/mobile/crypto-agent", method: "GET", timeout: 30))
+    }
+
     func cryptoGainers(baseURL: String, side: String = "up", limit: Int = 80) async throws -> CryptoGainerFeed {
         let enc = side.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? side
         return try decode(try await request(
