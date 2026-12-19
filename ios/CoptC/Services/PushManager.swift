@@ -17,6 +17,9 @@ final class PushManager: NSObject, ObservableObject, UNUserNotificationCenterDel
     @Published var upOn: Bool = UserDefaults.standard.object(forKey: "push.up") as? Bool ?? true {
         didSet { UserDefaults.standard.set(upOn, forKey: "push.up") }
     }
+    @Published var cryptoOn: Bool = UserDefaults.standard.object(forKey: "push.crypto") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(cryptoOn, forKey: "push.crypto") }
+    }
     private var token: String {
         get { UserDefaults.standard.string(forKey: "push.token") ?? "" }
         set { UserDefaults.standard.set(newValue, forKey: "push.token") }
@@ -61,7 +64,7 @@ final class PushManager: NSObject, ObservableObject, UNUserNotificationCenterDel
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body: [String: Any] = ["token": token, "env": env, "prefs": ["trend": trendOn, "up": upOn]]
+        let body: [String: Any] = ["token": token, "env": env, "prefs": ["trend": trendOn, "up": upOn, "crypto": cryptoOn]]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         do {
             let (_, resp) = try await URLSession.shared.data(for: req)
@@ -82,9 +85,15 @@ final class PushManager: NSObject, ObservableObject, UNUserNotificationCenterDel
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
-        let side = response.notification.request.content.userInfo["side"] as? String
+        let info = response.notification.request.content.userInfo
+        let side = info["side"] as? String
+        let tab = info["tab"] as? String
         Task { @MainActor in
-            NotificationCenter.default.post(name: .coptcOpenBist, object: side)
+            if tab == "crypto" {
+                NotificationCenter.default.post(name: .coptcOpenCrypto, object: nil)
+            } else {
+                NotificationCenter.default.post(name: .coptcOpenBist, object: side)
+            }
         }
         completionHandler()
     }
@@ -92,6 +101,7 @@ final class PushManager: NSObject, ObservableObject, UNUserNotificationCenterDel
 
 extension Notification.Name {
     static let coptcOpenBist = Notification.Name("coptcOpenBist")
+    static let coptcOpenCrypto = Notification.Name("coptcOpenCrypto")
 }
 
 final class CoptCAppDelegate: NSObject, UIApplicationDelegate {

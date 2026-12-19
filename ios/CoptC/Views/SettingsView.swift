@@ -71,6 +71,9 @@ struct SettingsView: View {
                             Divider().overlay(DS.line)
                             pushToggle(icon: "arrow.up.right", title: "Yükselecek'e yeni hisse",
                                        detail: "Seans içinde listeye giren hisseler", isOn: $push.upOn)
+                            Divider().overlay(DS.line)
+                            pushToggle(icon: "bitcoinsign", title: "Kripto scalp uyarıları",
+                                       detail: "1 dakikalık yeni AL/SAT sinyalleri", isOn: $push.cryptoOn)
                         }
                     }
                     if push.status == .denied {

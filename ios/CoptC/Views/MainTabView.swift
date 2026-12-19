@@ -28,6 +28,9 @@ struct MainTabView: View {
                 appState.bistSide = s
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .coptcOpenCrypto)) { _ in
+            tab = 1
+        }
         .task { await PushManager.shared.requestAndRegister() }
     }
 
