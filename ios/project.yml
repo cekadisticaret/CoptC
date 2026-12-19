@@ -24,6 +24,7 @@ targets:
         CODE_SIGN_STYLE: Manual
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_STRICT_CONCURRENCY: minimal
+        CODE_SIGN_ENTITLEMENTS: CoptC/CoptC.entitlements
     info:
       path: CoptC/Info.plist
       properties:
@@ -31,6 +32,8 @@ targets:
         UILaunchScreen: {}
         ITSAppUsesNonExemptEncryption: false
         UIRequiresFullScreen: true
+        UIBackgroundModes:
+          - remote-notification
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSAppTransportSecurity:

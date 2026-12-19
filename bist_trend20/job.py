@@ -40,6 +40,16 @@ COST = 0.002  # tek yön %0,2 (trend20_core.COST ile aynı)
 UA = {"User-Agent": "Mozilla/5.0"}
 
 
+def _notify(title: str, body: str) -> None:
+    """iPhone bildirimi (CEMAPI/push/apns.py); hata olursa işi bozmaz."""
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "push"))
+        import apns
+        apns.safe_send(title, body, kind="trend", data={"tab": "bist", "side": "trend"})
+    except Exception as e:  # noqa: BLE001
+        print("bildirim gönderilemedi", e, flush=True)
+
+
 def now() -> datetime:
     return datetime.now(TZ)
 
@@ -131,6 +141,13 @@ def run_signal() -> None:
     paper["marked_at"] = now().isoformat(timespec="seconds")
     _dump(PAPER, paper)
     print(f"{bar} AL={buys} SAT={sells} TUT={len(keep)} XU100 {'AÇIK' if sig['xu100_on'] else 'KAPALI'}", flush=True)
+    if buys or sells:
+        parts = []
+        if buys:
+            parts.append("AL: " + ", ".join(buys))
+        if sells:
+            parts.append("SAT: " + ", ".join(sells))
+        _notify("Trend-20 yeni sinyal", " · ".join(parts) + " — yarın 10:15 açılışta kağıtta işlenecek")
 
 
 def today_open(symbol: str):
@@ -151,7 +168,7 @@ def run_fill() -> None:
     if not paper["pending"]:
         print("bekleyen emir yok", flush=True)
         return
-    opens, left = {}, []
+    opens, left, done = {}, [], []
     for o in paper["pending"]:
         try:
             px = today_open(o["symbol"])
@@ -175,6 +192,7 @@ def run_fill() -> None:
         paper["trades"].append({"symbol": o["symbol"], "qty": p["qty"], "entry_date": p["entry_date"],
                                 "entry_price": p["entry_price"], "exit_date": ts[:10], "exit_price": round(px, 2),
                                 "pnl": round(pnl, 2), "pnl_pct": round(pnl / p["cost"] * 100, 2)})
+        done.append(f"{o['symbol']} satıldı {px:.2f} TL ({pnl / p['cost'] * 100:+.2f}%)")
     equity = paper["cash"] + sum(p["qty"] * paper["last"].get(s, p["entry_price"]) for s, p in paper["positions"].items())
     for o in [o for o in paper["pending"] if o["side"] == "AL" and o["symbol"] in opens]:
         px = opens[o["symbol"]]
@@ -187,11 +205,15 @@ def run_fill() -> None:
         paper["positions"][o["symbol"]] = {"qty": qty, "entry_price": round(px, 2), "entry_date": ts[:10],
                                            "cost": round(cost, 2)}
         paper["last"][o["symbol"]] = round(px, 2)
+        done.append(f"{o['symbol']} alındı {px:.2f} TL × {qty} lot")
     paper["cash"] = round(paper["cash"], 2)
     paper["pending"] = left
     paper["filled_at"] = ts
     _dump(PAPER, paper)
     print(f"dolduruldu {sorted(opens)} bekleyen {len(left)} nakit {paper['cash']}", flush=True)
+    if done:
+        title = "Trend-20 işlem açıldı" if all("alındı" in d for d in done) else "Trend-20 kağıt işlem"
+        _notify(title, " · ".join(done))
 
 
 def summary() -> dict:

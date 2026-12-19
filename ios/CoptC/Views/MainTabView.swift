@@ -22,6 +22,13 @@ struct MainTabView: View {
                 .tag(2)
         }
         .tint(DS.lime)
+        .onReceive(NotificationCenter.default.publisher(for: .coptcOpenBist)) { note in
+            tab = 0
+            if let side = note.object as? String, let s = BistSide(rawValue: side) {
+                appState.bistSide = s
+            }
+        }
+        .task { await PushManager.shared.requestAndRegister() }
     }
 
     private static func styleChrome() {

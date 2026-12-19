@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var push: PushManager
 
     private var version: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
@@ -62,6 +63,27 @@ struct SettingsView: View {
                         }
                     }
 
+                    SectionLabel(text: "Bildirimler", trailing: pushStatus)
+                    RowCard {
+                        VStack(spacing: 12) {
+                            pushToggle(icon: "chart.bar.fill", title: "Trend-20 işlemleri",
+                                       detail: "Yeni AL/SAT sinyali ve kağıtta alım/satım", isOn: $push.trendOn)
+                            Divider().overlay(DS.line)
+                            pushToggle(icon: "arrow.up.right", title: "Yükselecek'e yeni hisse",
+                                       detail: "Seans içinde listeye giren hisseler", isOn: $push.upOn)
+                        }
+                    }
+                    if push.status == .denied {
+                        Button {
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                UIApplication.shared.open(url)
+                            }
+                        } label: {
+                            menuRow(icon: "bell.slash", title: "Bildirim izni kapalı", detail: "iPhone Ayarları'ndan CoptC bildirimlerini aç")
+                        }
+                        .buttonStyle(.plain)
+                    }
+
                     SectionLabel(text: "Menü")
                     NavigationLink {
                         SettingsDetailView()
@@ -85,6 +107,34 @@ struct SettingsView: View {
             }
             .background(DSBackground())
             .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    private var pushStatus: String {
+        switch push.status {
+        case .denied: return "izin yok"
+        case .notDetermined: return "izin bekleniyor"
+        default: return push.registered ? "açık" : (push.lastError == nil ? "bağlanıyor" : "kayıt hatası")
+        }
+    }
+
+    private func pushToggle(icon: String, title: String, detail: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            HStack(spacing: 12) {
+                IconBadge(systemName: icon, size: 36, tint: DS.lime)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(DS.ink)
+                    Text(detail)
+                        .font(.system(size: 11))
+                        .foregroundStyle(DS.mut)
+                }
+            }
+        }
+        .tint(DS.lime)
+        .onChange(of: isOn.wrappedValue) { _ in
+            Task { await push.upload() }
         }
     }
 
