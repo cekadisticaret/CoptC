@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CryptoGainersTabView: View {
     @EnvironmentObject private var appState: AppState
+    @ObservedObject private var stream = PriceStream.shared
     @State private var query = ""
 
     private var feed: CryptoGainerFeed? { appState.cryptoGainerFeed }
@@ -22,6 +23,7 @@ struct CryptoGainersTabView: View {
                     ScreenHeader(lead: "Kripto", accent: appState.cryptoGainerSide.title,
                                  subtitle: subtitleLine, icon: "bitcoinsign",
                                  loading: appState.isLoading)
+                    LiveDot()
                     PillTabs(items: CryptoGainerSide.allCases, selection: $appState.cryptoGainerSide, title: { $0.title })
                         .onChange(of: appState.cryptoGainerSide) { _ in
                             Task { await appState.refreshCryptoGainers() }
@@ -49,7 +51,7 @@ struct CryptoGainersTabView: View {
                         }
                     } else {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
-                            CryptoGainerCard(row: row, rank: idx + 1, down: down)
+                            CryptoGainerCard(row: row, rank: idx + 1, down: down, live: stream.live(symbol: row.symbol))
                         }
                     }
                 }
@@ -60,6 +62,10 @@ struct CryptoGainersTabView: View {
             .background(DSBackground())
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { await appState.refreshCryptoGainers() }
+            .task(id: subsKey) {
+                PriceStream.shared.use(owner: "gainers", bases: subsKey.split(separator: ",").map(String.init))
+            }
+            .onDisappear { PriceStream.shared.release(owner: "gainers") }
             .task {
                 await appState.refreshCryptoGainers(silent: true)
                 while !Task.isCancelled {
@@ -69,6 +75,19 @@ struct CryptoGainersTabView: View {
                 }
             }
         }
+    }
+
+    /// Akışa abone olunacak coinler (liste + scalp uyarıları).
+    private var subsKey: String {
+        let a = (feed?.rows ?? []).prefix(80).map { PriceStream.base(of: $0.symbol).0 }
+        let b = (feed?.alerts ?? []).map { PriceStream.base(of: $0.symbol).0 }
+        return Array(Set(a + b)).sorted().joined(separator: ",")
+    }
+
+    private func liveChg(_ r: GainerRow) -> Double? {
+        guard let live = stream.live(symbol: r.symbol), let p = r.price, p > 0, let c = r.chg else { return r.chg }
+        let open = p / (1 + c / 100)
+        return (live / open - 1) * 100
     }
 
     private var subtitleLine: String {
@@ -93,9 +112,9 @@ struct CryptoGainersTabView: View {
                     Spacer()
                     SignalPill(text: "#1", color: down ? DS.red : DS.lime, filled: true)
                 }
-                BigNumber(value: CryptoFmt.chg(r.chg, down: down), size: 52, color: down ? DS.red : DS.ink)
+                BigNumber(value: CryptoFmt.chg(liveChg(r), down: down), size: 52, color: down ? DS.red : DS.ink)
                 HStack(spacing: 10) {
-                    stat("Fiyat", CryptoFmt.price(r.price))
+                    stat("Fiyat", CryptoFmt.price(stream.live(symbol: r.symbol) ?? r.price))
                     stat("24s hacim", CryptoFmt.volume(r.qv))
                 }
             }
@@ -134,7 +153,7 @@ struct CryptoGainersTabView: View {
                 }
             } else {
                 ForEach(Array(alerts.prefix(6))) { alert in
-                    CryptoScalpAlertRow(alert: alert)
+                    CryptoScalpAlertRow(alert: alert, live: stream.live(symbol: alert.symbol))
                 }
             }
         }
@@ -167,6 +186,13 @@ struct CryptoGainerCard: View {
     let row: GainerRow
     let rank: Int
     let down: Bool
+    var live: Double? = nil
+
+    private var price: Double? { live ?? row.price }
+    private var chg: Double? {
+        guard let live, let p = row.price, p > 0, let c = row.chg else { return row.chg }
+        return (live / (p / (1 + c / 100)) - 1) * 100
+    }
 
     var body: some View {
         RowCard {
@@ -176,15 +202,16 @@ struct CryptoGainerCard: View {
                     Text(row.base)
                         .font(.system(size: 15, weight: .semibold, design: .rounded))
                         .foregroundStyle(DS.ink)
-                    Text("#\(rank) · \(CryptoFmt.price(row.price)) · hacim \(CryptoFmt.volume(row.qv))")
+                    Text("#\(rank) · \(CryptoFmt.price(price)) · hacim \(CryptoFmt.volume(row.qv))")
                         .font(.system(size: 11))
                         .foregroundStyle(DS.mut)
                         .lineLimit(1)
                 }
                 Spacer()
-                Text(CryptoFmt.chg(row.chg, down: down))
+                Text(CryptoFmt.chg(chg, down: (chg ?? 0) < 0))
                     .font(.system(size: 16, weight: .bold, design: .rounded))
-                    .foregroundStyle(down ? DS.red : DS.lime)
+                    .foregroundStyle((chg ?? 0) < 0 ? DS.red : DS.lime)
+                    .contentTransition(.numericText())
             }
         }
     }
@@ -192,6 +219,12 @@ struct CryptoGainerCard: View {
 
 struct CryptoScalpAlertRow: View {
     let alert: CryptoScalpAlert
+    var live: Double? = nil
+
+    private func dist(_ target: Double?) -> String {
+        guard let live, live > 0, let target else { return "—" }
+        return String(format: "%%%.2f", abs(target / live - 1) * 100)
+    }
 
     var body: some View {
         let tint = alert.isLong ? DS.lime : DS.red
@@ -211,6 +244,11 @@ struct CryptoScalpAlertRow: View {
                     Text("TP \(CryptoFmt.price(alert.tp)) · SL \(CryptoFmt.price(alert.sl))")
                         .font(.system(size: 11))
                         .foregroundStyle(DS.mut)
+                    if let live {
+                        Text("Anlık \(CryptoFmt.price(live)) · TP'ye \(dist(alert.tp)) · SL'ye \(dist(alert.sl))")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(DS.lime)
+                    }
                     if let g = alert.guidance, !g.isEmpty {
                         Text(g)
                             .font(.system(size: 10))

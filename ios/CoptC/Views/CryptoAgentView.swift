@@ -8,7 +8,13 @@ enum CryptoAgentSide: String, CaseIterable, Hashable {
 /// Kripto Ajan — iki kağıt hesap: Kaldıraç Trend-50 (200 USDT × 10x) ve Kripto Trend (kaldıraçsız).
 struct CryptoAgentView: View {
     @EnvironmentObject private var appState: AppState
+    @ObservedObject private var stream = PriceStream.shared
     @State private var side: CryptoAgentSide = .lev
+
+    private var subsKey: String {
+        let spot = (appState.cryptoAgent?.spot?.poz ?? []).map(\.coin)
+        return Array(Set(["BTC", "ETH"] + spot)).sorted().joined(separator: ",")
+    }
 
     var body: some View {
         NavigationStack {
@@ -20,6 +26,7 @@ struct CryptoAgentView: View {
                                     : "Kripto Trend · kaldıraçsız · BTC/ETH çekirdek + 20 coin kırılım",
                                  icon: "sparkles", loading: appState.isLoading)
                     PillTabs(items: CryptoAgentSide.allCases, selection: $side, title: { $0.title })
+                    LiveDot()
                     if let err = appState.cryptoAgentError {
                         Text(err).font(.footnote).foregroundStyle(DS.red)
                     }
@@ -32,9 +39,9 @@ struct CryptoAgentView: View {
                         }
                     }
                     if side == .lev, let a = appState.cryptoAgent?.kaldirac {
-                        LevAccountSection(a: a)
+                        LevAccountSection(a: a, live: stream.prices)
                     } else if side == .spot, let a = appState.cryptoAgent?.spot {
-                        SpotAccountSection(a: a)
+                        SpotAccountSection(a: a, live: stream.prices)
                     }
                 }
                 .padding(.horizontal, 18)
@@ -44,6 +51,10 @@ struct CryptoAgentView: View {
             .background(DSBackground())
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { await appState.refreshCryptoAgent() }
+            .task(id: subsKey) {
+                PriceStream.shared.use(owner: "agent", bases: subsKey.split(separator: ",").map(String.init))
+            }
+            .onDisappear { PriceStream.shared.release(owner: "agent") }
             .task {
                 await appState.refreshCryptoAgent(silent: true)
                 while !Task.isCancelled {
@@ -86,6 +97,24 @@ private func chip(_ k: String, _ v: String) -> some View {
 
 struct LevAccountSection: View {
     let a: LevAccount
+    var live: [String: Double] = [:]
+
+    /// Sunucudaki formülle aynı: 2.000 USDT pozisyon, iki yön %0,05 komisyon, teminatla sınırlı (fonlama hariç).
+    private func livePnl(_ t: LevTrade) -> Double? {
+        guard t.acik == true, let px = live[t.coin], let e = t.girisFiyat, e > 0 else { return t.shownPnl }
+        let d: Double = t.isLong ? 1 : -1
+        return max(2000 * (d * (px / e - 1) - 0.001), -200)
+    }
+
+    private func stopGap(_ t: LevTrade) -> Double? {
+        guard let px = live[t.coin] ?? t.sonFiyat, let st = t.stop, px > 0 else { return nil }
+        return (t.isLong ? (px - st) : (st - px)) / px * 100
+    }
+
+    private var openLive: Double {
+        (a.acik ?? []).reduce(0) { $0 + (livePnl($1) ?? 0) }
+    }
+    private var equity: Double? { a.kasa.map { $0 + openLive } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -102,14 +131,16 @@ struct LevAccountSection: View {
                         Spacer()
                         if a.durdur == true { SignalPill(text: "DUR", color: DS.red, filled: true) }
                     }
-                    BigNumber(value: usdt(a.ozkaynak, 0), unit: "USDT", size: 48)
+                    BigNumber(value: usdt(equity ?? a.ozkaynak, 0), unit: "USDT", size: 48)
+                    let pnl = (equity ?? a.ozkaynak ?? 0) - (a.baslangicKasa ?? 3000)
+                    let pct = pnl / (a.baslangicKasa ?? 3000) * 100
                     HStack(spacing: 8) {
-                        Text(DS.pct(a.pnlPct)).font(.system(size: 14, weight: .bold)).foregroundStyle(DS.pnl(a.pnlPct))
-                        Text("\(usdt(a.pnl)) USDT").font(.system(size: 13)).foregroundStyle(DS.mut)
+                        Text(DS.pct(pct)).font(.system(size: 14, weight: .bold)).foregroundStyle(DS.pnl(pct))
+                        Text("\(usdt(pnl)) USDT").font(.system(size: 13)).foregroundStyle(DS.mut)
                     }
                     HStack(spacing: 10) {
                         chip("Kasa", usdt(a.kasa, 0))
-                        chip("Açık k/z", usdt(a.acikKar))
+                        chip("Açık k/z", usdt(openLive))
                         chip("Teminat", "\(usdt(a.kullanilanTeminat, 0))/400")
                     }
                 }
@@ -162,7 +193,7 @@ struct LevAccountSection: View {
                 Image(systemName: up ? "arrow.up.right" : "arrow.down.right")
                     .foregroundStyle(up ? Color.black : DS.red)
             }
-            Text(usdt(a.fiyatlar?[c] ?? info?.kapanis, 0))
+            Text(usdt(live[c] ?? a.fiyatlar?[c] ?? info?.kapanis, c == "BTC" ? 0 : 2))
                 .font(.system(size: 24, weight: .semibold, design: .rounded))
                 .foregroundStyle(up ? Color.black : DS.ink)
                 .minimumScaleFactor(0.6)
@@ -195,11 +226,17 @@ struct LevAccountSection: View {
                 }
                 Spacer(minLength: 4)
                 VStack(alignment: .trailing, spacing: 3) {
-                    Text("\(usdt(t.shownPnl)) $")
+                    let p = livePnl(t)
+                    Text("\(usdt(p)) $")
                         .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .foregroundStyle(DS.pnl(t.shownPnl))
+                        .foregroundStyle(DS.pnl(p))
                     if t.acik == true {
-                        Text("anlık \(usdt(t.sonFiyat))").font(.system(size: 10)).foregroundStyle(DS.mut)
+                        Text("anlık \(usdt(live[t.coin] ?? t.sonFiyat))").font(.system(size: 10)).foregroundStyle(DS.mut)
+                        if let g = stopGap(t) {
+                            Text(String(format: "stopa %%%.2f", g))
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(g < 1.5 ? Color.orange : DS.mut)
+                        }
                     }
                 }
             }
@@ -219,6 +256,18 @@ struct LevAccountSection: View {
 
 struct SpotAccountSection: View {
     let a: SpotAccount
+    var live: [String: Double] = [:]
+
+    private func value(_ p: SpotPosition) -> Double? {
+        guard let px = live[p.coin], let n = p.adet else { return p.deger }
+        return n * px
+    }
+    private func pct(_ p: SpotPosition) -> Double? {
+        guard let px = live[p.coin], let g = p.giris, g > 0 else { return p.karPct }
+        return (px / g - 1) * 100
+    }
+    private var invested: Double { (a.poz ?? []).reduce(0) { $0 + (value($1) ?? 0) } }
+    private var total: Double? { a.nakit.map { $0 + invested } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -232,14 +281,16 @@ struct SpotAccountSection: View {
                             Text("Başlangıç \(usdt(a.baslangicKasa, 0)) USDT").font(.system(size: 11)).foregroundStyle(DS.mut)
                         }
                     }
-                    BigNumber(value: usdt(a.deger, 0), unit: "USDT", size: 48)
+                    BigNumber(value: usdt(total ?? a.deger, 0), unit: "USDT", size: 48)
+                    let base = a.baslangicKasa ?? 100_000
+                    let pnl = (total ?? a.deger ?? base) - base
                     HStack(spacing: 8) {
-                        Text(DS.pct(a.pnlPct)).font(.system(size: 14, weight: .bold)).foregroundStyle(DS.pnl(a.pnlPct))
-                        Text("\(usdt(a.pnl, 0)) USDT").font(.system(size: 13)).foregroundStyle(DS.mut)
+                        Text(DS.pct(pnl / base * 100)).font(.system(size: 14, weight: .bold)).foregroundStyle(DS.pnl(pnl))
+                        Text("\(usdt(pnl, 0)) USDT").font(.system(size: 13)).foregroundStyle(DS.mut)
                     }
                     HStack(spacing: 10) {
                         chip("Nakit", usdt(a.nakit, 0))
-                        chip("Coinlerde", usdt(a.yatirim, 0))
+                        chip("Coinlerde", usdt(invested, 0))
                         chip("Pozisyon", "\((a.poz ?? []).count)")
                     }
                 }
@@ -278,8 +329,8 @@ struct SpotAccountSection: View {
                             }
                             Spacer()
                             VStack(alignment: .trailing, spacing: 3) {
-                                Text(DS.pct(p.karPct)).font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(DS.pnl(p.karPct))
-                                Text("\(usdt(p.deger, 0)) $").font(.system(size: 11)).foregroundStyle(DS.mut)
+                                Text(DS.pct(pct(p))).font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(DS.pnl(pct(p)))
+                                Text("\(usdt(value(p), 0)) $ · \(usdt(live[p.coin] ?? p.sonFiyat, 4))").font(.system(size: 11)).foregroundStyle(DS.mut)
                             }
                         }
                     }

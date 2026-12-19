@@ -1,0 +1,16 @@
+[Unit]
+Description=CoptC anlık kripto fiyatı (Binance mark → WebSocket :8095)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=/root/projects/CEMAPI/price_ws
+ExecStart=/root/projects/CEMAPI/venv/bin/python /root/projects/CEMAPI/price_ws/price_ws.py
+Restart=always
+RestartSec=5
+MemoryMax=300M
+
+[Install]
+WantedBy=multi-user.target
