@@ -73,10 +73,8 @@ final class AppState: ObservableObject {
     func bootstrap() async {
         selectedTab = .cemapi
         startAutoRefresh()
-        await refreshCemananaliz(silent: true)
         await refreshBist(silent: true)
         await refreshCryptoGainers(silent: true)
-        await refreshPolyAlgos(silent: true)
         await refreshAlgoPage(silent: true)
         await refreshLive(silent: true)
         await refreshCoupons(silent: true)
@@ -264,10 +262,8 @@ final class AppState: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 20_000_000_000)
                 if Task.isCancelled { break }
-                await refreshCemananaliz(silent: true)
                 await refreshBist(silent: true)
                 await refreshCryptoGainers(silent: true)
-                await refreshPolyAlgos(silent: true)
                 await refreshAlgoPage(silent: true)
                 await refreshLive(silent: true)
                 await refreshCoupons(silent: true)
@@ -401,8 +397,10 @@ final class AppState: ObservableObject {
     func refreshBistPaper(silent: Bool = false) async {
         if !silent { isLoading = true }
         defer { if !silent { isLoading = false } }
+        let url = coptcBaseURL
         do {
-            let feed = try await APIClient.shared.bistPaper(baseURL: coptcBaseURL)
+            // Ayrı görev: SwiftUI .refreshable / .task iptali isteği yarıda kesmesin.
+            let feed = try await Task { try await APIClient.shared.bistPaper(baseURL: url) }.value
             bistPaper = feed
             if feed.ok == false, let err = feed.error, !err.isEmpty {
                 bistPaperError = err
@@ -410,6 +408,9 @@ final class AppState: ObservableObject {
                 bistPaperError = nil
             }
         } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled {
+                return
+            }
             if !silent || bistPaper == nil {
                 bistPaperError = error.localizedDescription
             }

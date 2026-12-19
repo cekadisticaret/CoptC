@@ -11,21 +11,15 @@ struct MainTabView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            CemAnalizTabView()
-                .tabItem { Label("CEMANALİZ", systemImage: "chart.line.uptrend.xyaxis") }
-                .tag(0)
-            PolyAlgoTabView()
-                .tabItem { Label("Algoritma", systemImage: "square.grid.2x2.fill") }
-                .tag(1)
             BistTabView()
                 .tabItem { Label("BIST", systemImage: "chart.bar.fill") }
-                .tag(2)
+                .tag(0)
             CryptoGainersTabView()
                 .tabItem { Label("Kripto", systemImage: "bitcoinsign.circle.fill") }
-                .tag(3)
+                .tag(1)
             SettingsView()
                 .tabItem { Label("Profil", systemImage: "person.fill") }
-                .tag(4)
+                .tag(2)
         }
         .tint(Theme.lime)
     }
