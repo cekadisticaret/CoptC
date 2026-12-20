@@ -127,6 +127,12 @@ struct LevAccountSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let e = a.error, a.ok == false { Text(e).font(.footnote).foregroundStyle(DS.red) }
+            section("Açık pozisyonlar", trailing: "\((a.acik ?? []).count)/\(a.maxPoz ?? 2)") {
+                if (a.acik ?? []).isEmpty {
+                    Text("Açık pozisyon yok").font(.footnote).foregroundStyle(DS.mut).padding(.horizontal, 4)
+                }
+                ForEach(a.acik ?? []) { t in tradeRow(t) }
+            }
             GlowCard(glow: DS.lime, glow2: DS.purple) {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 12) {
@@ -156,15 +162,6 @@ struct LevAccountSection: View {
             if let d = a.durum { AgentStatusCard(status: d) }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 ForEach(a.coinList ?? ["BTC", "ETH"], id: \.self) { c in coinTile(c) }
-            }
-            section("Açık pozisyonlar", trailing: "\((a.acik ?? []).count)/\(a.maxPoz ?? 2)") {
-                if (a.acik ?? []).isEmpty {
-                    RowCard {
-                        Text("Açık pozisyon yok · yeni SMA50 kesişimi bekleniyor (günlük kapanış 03:00)")
-                            .font(.footnote).foregroundStyle(DS.mut)
-                    }
-                }
-                ForEach(a.acik ?? []) { t in tradeRow(t) }
             }
             if let bars = barsData, !bars.isEmpty {
                 GlowCard(glow: DS.green, glow2: DS.purple) {
@@ -281,6 +278,28 @@ struct SpotAccountSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let e = a.error, a.ok == false { Text(e).font(.footnote).foregroundStyle(DS.red) }
+            VStack(alignment: .leading, spacing: 10) {
+                SectionLabel(text: "Açık pozisyonlar", trailing: "\((a.poz ?? []).count)")
+                if (a.poz ?? []).isEmpty {
+                    Text("Açık pozisyon yok · portföy USDT'de").font(.footnote).foregroundStyle(DS.mut).padding(.horizontal, 4)
+                }
+                ForEach(a.poz ?? []) { p in
+                    RowCard {
+                        HStack(spacing: 12) {
+                            SymbolAvatar(text: p.coin, size: 42)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(p.coin).font(.system(size: 15, weight: .semibold, design: .rounded)).foregroundStyle(DS.ink)
+                                Text("Giriş \(px(p.giris)) · \(shortDate(p.tarih))").font(.system(size: 11)).foregroundStyle(DS.mut)
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 3) {
+                                Text(DS.pct(pct(p))).font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(DS.pnl(pct(p)))
+                                Text("\(usdt(value(p), 0)) $ · \(usdt(live[p.coin] ?? p.sonFiyat, 4))").font(.system(size: 11)).foregroundStyle(DS.mut)
+                            }
+                        }
+                    }
+                }
+            }
             GlowCard(glow: DS.green, glow2: DS.lime) {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 12) {
@@ -324,28 +343,6 @@ struct SpotAccountSection: View {
                          ? "BTC SMA100 üstünde: likit 20 coinde kırılım girişlerine izin var."
                          : "BTC SMA100 (\(usdt(a.btcSma100, 0))) altında: yeni kırılım girişi yok, para USDT'de bekliyor.")
                         .font(.system(size: 11)).foregroundStyle(DS.mut)
-                }
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                SectionLabel(text: "Pozisyonlar", trailing: "\((a.poz ?? []).count)")
-                if (a.poz ?? []).isEmpty {
-                    RowCard { Text("Portföy tamamen USDT'de").font(.footnote).foregroundStyle(DS.mut) }
-                }
-                ForEach(a.poz ?? []) { p in
-                    RowCard {
-                        HStack(spacing: 12) {
-                            SymbolAvatar(text: p.coin, size: 42)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(p.coin).font(.system(size: 15, weight: .semibold, design: .rounded)).foregroundStyle(DS.ink)
-                                Text("Giriş \(px(p.giris)) · \(shortDate(p.tarih))").font(.system(size: 11)).foregroundStyle(DS.mut)
-                            }
-                            Spacer()
-                            VStack(alignment: .trailing, spacing: 3) {
-                                Text(DS.pct(pct(p))).font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(DS.pnl(pct(p)))
-                                Text("\(usdt(value(p), 0)) $ · \(usdt(live[p.coin] ?? p.sonFiyat, 4))").font(.system(size: 11)).foregroundStyle(DS.mut)
-                            }
-                        }
-                    }
                 }
             }
             VStack(alignment: .leading, spacing: 10) {
