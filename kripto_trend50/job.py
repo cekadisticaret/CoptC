@@ -164,6 +164,54 @@ def run_watch() -> None:
     save(st)
 
 
+# ---- Durum kartı ("neden bekliyor / hangi fiyatta sinyal gelir") ----
+# Metinler kurala bağlı tek yerde; kural/evren değişirse yalnız bu fonksiyon değişir.
+def _p(x, sign=False) -> str:
+    return (f"{float(x):+.1f}" if sign else f"{float(x):.1f}").replace(".", ",")
+
+
+def _fmt0(x) -> str:
+    x = float(x)
+    return _fmt(x) if x < 100 else f"{x:,.0f}".replace(",", ".")
+
+
+def durum(st: dict) -> dict:
+    coins = st.get("coins") or {}
+    prices = st.get("fiyatlar") or {}
+    acik = {t["coin"]: t for t in (st.get("defter") or []) if t.get("acik")}
+    satirlar = []
+    for c in COINS:
+        k = coins.get(c) or {}
+        if not k.get("sma50"):
+            continue
+        kap, sma = float(k["kapanis"]), float(k["sma50"])
+        uz = (kap / sma - 1) * 100
+        row = {"coin": c, "kapanis": kap, "sma50": sma, "uzaklik_pct": round(uz, 2),
+               "canli": prices.get(c), "bar": k.get("bar")}
+        t = acik.get(c)
+        if t:
+            ters = "SHORT" if t["yon"] == "LONG" else "LONG"
+            yon_txt = "altında" if t["yon"] == "LONG" else "üstünde"
+            row.update(durum="AÇIK " + t["yon"], stop=t.get("stop"),
+                       metin=f"{t['yon']} açık · stop {_fmt0(t['stop'])} · günlük kapanış SMA50 (~{_fmt0(sma)}) "
+                             f"{yon_txt} olursa kapanır ve {ters} açılır")
+        elif kap > sma:
+            row.update(durum="BEKLİYOR", metin=f"Fiyat SMA50'nin %{_p(uz)} üstünde, kesişim olmadan giriş yok · "
+                                               f"günlük kapanış ~{_fmt0(sma)} altına inerse SHORT sinyali")
+        else:
+            row.update(durum="BEKLİYOR", metin=f"Fiyat SMA50'nin %{_p(abs(uz))} altında · "
+                                               f"günlük kapanış ~{_fmt0(sma)} üstünde olursa LONG sinyali")
+        satirlar.append(row)
+    if st.get("durdur"):
+        ozet = "Zarar sınırı aşıldı: yeni işlem açılmıyor"
+    elif acik:
+        ozet = f"{len(acik)} açık pozisyon"
+    else:
+        ozet = "Pozisyon yok · yeni SMA50 kesişimi bekleniyor"
+    return {"ozet": ozet, "kontrol": "Her gün 03:00 TSİ kapanışı (SMA50 her gün biraz kayar, seviyeler yaklaşıktır)",
+            "satirlar": satirlar}
+
+
 def summary() -> dict:
     st = load()
     defter = st.get("defter") or []
@@ -183,6 +231,7 @@ def summary() -> dict:
         "isabet": round(len(win) / len(kapali) * 100, 1) if kapali else None,
         "coins": st.get("coins") or {}, "fiyatlar": st.get("fiyatlar") or {},
         "gunluk_at": st.get("gunluk_at"), "fiyat_at": st.get("fiyat_at"),
+        "durum": durum(st),
         "kurallar": "BTC ve ETH · günlük kapanış (03:00) SMA50 yukarı kesişim LONG, aşağı SHORT · "
                     "200 USDT × 10x · stop %5 · kâr al yok, ters kesişimde çevir · "
                     "kasa 3.000 USDT, zirveden 2.000 düşüşte dur",

@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 DATA = os.path.join(HERE, "data")
 STATE = os.path.join(HERE, "kagit.json")
+DURUM = os.path.join(HERE, "durum.json")  # yalnız bilgi kartı; kağıt defteri etkilemez
 SERMAYE = 100_000.0
 
 
@@ -109,13 +110,109 @@ def run_daily() -> None:
             _notify(f"Kaldıraçsız: {t['coin']} satıldı", f"Fiyat {_fmt(t['fiyat'], 4)} · {t.get('kar_%', 0):+.2f}%")
     _mark(st, live_prices())
     save(st)
+    try:
+        _save_durum(build_durum(core, C, V, W, A, btc_ok, st.get("poz") or {}))
+    except Exception as e:  # noqa: BLE001
+        print("durum yazılamadı", e, flush=True)
     print(f"{_now()} değer {st['deger']} nakit {round(st['nakit'], 2)} poz {list(st['poz'])} BTC izni {st['btc_izin']}", flush=True)
+
+
+# ---- Durum kartı ("neden bekliyor / hangi fiyatta sinyal gelir") ----
+# Kurala bağlı metinler tek yerde; evren/kural değişirse yalnız burası değişir.
+def _p(x, sign=False) -> str:
+    return (f"{float(x):+.1f}" if sign else f"{float(x):.1f}").replace(".", ",")
+
+
+def _fmt0(x) -> str:
+    x = float(x)
+    return _fmt(x, 4 if x < 1 else 2) if x < 100 else f"{x:,.0f}".replace(",", ".")
+
+
+def build_durum(core, C, V, W, A, btc_ok, poz: dict) -> dict:
+    import numpy as np
+    d = C.index[-1]
+    cek = []
+    for c in core.CORE:
+        kap = float(C[c].iloc[-1]); sma = float(C[c].rolling(core.CORE_SMA).mean().iloc[-1])
+        uz = (kap / sma - 1) * 100
+        tut = c in poz
+        metin = (f"Tutuluyor · günlük kapanış SMA50 (~{_fmt0(sma)}) altına inerse satılır" if tut else
+                 f"Nakitte · SMA50'nin %{_p(abs(uz))} altında, kapanış ~{_fmt0(sma)} üstüne çıkarsa alınır"
+                 if kap <= sma else f"Kapanış SMA50 (~{_fmt0(sma)}) üstünde, sıradaki kapanışta alınır")
+        cek.append({"coin": c, "kapanis": round(kap, 6), "sma50": round(sma, 6), "uzaklik_pct": round(uz, 2),
+                    "durum": "TUT" if tut else "NAKİT", "metin": metin})
+    btc = float(C["BTC"].iloc[-1]); s100 = float(C["BTC"].rolling(core.BTC_SMA).mean().iloc[-1])
+    izin = bool(btc_ok.iloc[-1])
+    # bugünkü işlem evreni (core.weights ile aynı likidite kuralı)
+    alive = C.notna()
+    turn = V.where(alive).rolling(60, min_periods=30).median()
+    liq = (turn.rank(axis=1, ascending=False) <= core.TOP) & alive & (alive.rolling(core.HIST).sum() >= core.HIST)
+    evren = [c for c in turn.iloc[-1].sort_values(ascending=False).index if bool(liq.iloc[-1].get(c, False))]
+    hi = C.ffill().rolling(core.ENTRY_N).max().shift(1).iloc[-1]
+    aday = []
+    for c in evren:
+        if c in poz or not np.isfinite(hi.get(c, np.nan)):
+            continue
+        kap = float(C[c].iloc[-1]); h = float(hi[c])
+        aday.append({"coin": c, "kapanis": round(kap, 8), "zirve50": round(h, 8), "uzaklik_pct": round((h / kap - 1) * 100, 2)})
+    aday.sort(key=lambda x: x["uzaklik_pct"])
+    k_metin = (f"Kırılım izni açık (BTC SMA100 ~{_fmt0(s100)} üstünde) · 50 günlük zirvesini kıran coin alınır"
+               if izin else
+               f"Kırılım girişleri kapalı · BTC {_fmt0(btc)}, SMA100 ~{_fmt0(s100)} (%{_p((s100 / btc - 1) * 100)} yukarıda); "
+               f"BTC günlük kapanışı SMA100 üstüne çıkınca girişler açılır")
+    acik_n = sum(1 for c in poz if c not in core.CORE)
+    # Uygulamanın gösterdiği genel satırlar (kural değişirse yalnız metinler değişir)
+    satirlar = [dict(r) for r in cek]
+    satirlar.append({"coin": "Kırılım", "durum": "AÇIK" if izin else "KAPALI", "metin": k_metin,
+                     "uzaklik_pct": None if izin else round((btc / s100 - 1) * 100, 2)})
+    if aday:
+        satirlar.append({"coin": "Adaylar", "durum": f"{acik_n}/{core.K} slot",
+                         "metin": "50 günlük zirveye en yakın: " + ", ".join(
+                             f"{x['coin']} %{_p(x['uzaklik_pct'])}" for x in aday[:3]), "uzaklik_pct": None})
+    return {
+        "satirlar": satirlar,
+        "bar": str(d.date()), "at": _now(),
+        "ozet": ("Hepsi nakitte · " if not poz else f"{len(poz)} pozisyon · ") +
+                ("kırılım izni açık" if izin else "BTC SMA100 altında, kırılım kapalı"),
+        "kontrol": "Her gün 03:00 TSİ kapanışı (ortalamalar her gün kayar, seviyeler yaklaşıktır)",
+        "cekirdek": cek,
+        "kirilim": {"izin": izin, "btc": round(btc, 2), "btc_sma100": round(s100, 2),
+                    "uzaklik_pct": round((s100 / btc - 1) * 100, 2), "metin": k_metin,
+                    "slot": f"{acik_n}/{core.K}", "evren": evren, "adaylar": aday[:3]},
+    }
+
+
+def _save_durum(du: dict) -> None:
+    tmp = DURUM + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(du, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, DURUM)
+
+
+def run_plan(fetch: bool = True) -> None:
+    """Kuru çalıştırma: veriyi indirir, durum kartını yazar; kağıt defter (kagit.json) değişmez."""
+    import spot_core as core
+    if fetch:
+        core.fetch_binance(DATA)
+    C, V = core.load(DATA)
+    W, A, R, btc_ok = core.weights(C, V)
+    du = build_durum(core, C, V, W, A, btc_ok, load().get("poz") or {})
+    _save_durum(du)
+    print(json.dumps(du, ensure_ascii=False, indent=1))
 
 
 def run_watch() -> None:
     st = load()
     _mark(st, live_prices())
     save(st)
+
+
+def _load_durum():
+    try:
+        with open(DURUM, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
 
 
 def summary() -> dict:
@@ -137,6 +234,7 @@ def summary() -> dict:
         "cekirdek": st.get("cekirdek") or {}, "btc_izin": st.get("btc_izin"),
         "btc_sma100": st.get("btc_sma100"), "son_bar": st.get("son"),
         "gunluk_at": st.get("gunluk_at"), "fiyat_at": st.get("fiyat_at"),
+        "durum": _load_durum(),
         "kurallar": "%50 çekirdek: BTC/ETH (%25'er) günlük kapanış SMA50 üstünde tut, altında sat · "
                     "%50 kırılım: en likit 20 coin, 50 gün zirvesi kırılımı + BTC>SMA100, 10 slot × %5, "
                     "çıkış 10 gün dibinin altı · kaldıraçsız, yalnız alım",
@@ -155,5 +253,7 @@ if __name__ == "__main__":
         _locked(run_daily)
     elif cmd == "watch":
         _locked(run_watch)
+    elif cmd == "plan":
+        run_plan(fetch="--offline" not in sys.argv)
     else:
         print(json.dumps(summary(), ensure_ascii=False, indent=1)[:3000])

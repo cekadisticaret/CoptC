@@ -33,9 +33,10 @@ struct LevAccount: Decodable {
     let gunlukAt: String?
     let fiyatAt: String?
     let kurallar: String?
+    let durum: AgentStatus?
 
     enum CodingKeys: String, CodingKey {
-        case ok, error, algo, baslangic, kasa, pnl, zirve, durdur, teminat, kaldirac, acik, kapanan, isabet, coins, fiyatlar, kurallar
+        case ok, error, algo, baslangic, kasa, durum, pnl, zirve, durdur, teminat, kaldirac, acik, kapanan, isabet, coins, fiyatlar, kurallar
         case baslangicKasa = "baslangic_kasa"
         case acikKar = "acik_kar"
         case ozkaynak
@@ -103,9 +104,10 @@ struct SpotAccount: Decodable {
     let gunlukAt: String?
     let fiyatAt: String?
     let kurallar: String?
+    let durum: AgentStatus?
 
     enum CodingKeys: String, CodingKey {
-        case ok, error, algo, deger, nakit, yatirim, pnl, poz, defter, isabet, cekirdek, kurallar
+        case ok, error, algo, deger, durum, nakit, yatirim, pnl, poz, defter, isabet, cekirdek, kurallar
         case baslangicKasa = "baslangic_kasa"
         case dolulukPct = "doluluk_pct"
         case pnlPct = "pnl_pct"
@@ -156,4 +158,26 @@ struct SpotCore: Decodable {
     let kapanis: Double?
     let sma50: Double?
     let durum: String?
+}
+
+/// Sunucudaki "Durum" kartı: neden bekliyor / hangi seviyede sinyal gelir.
+/// Metinler sunucuda kurala bağlı üretilir; kural değişince uygulama güncellemesi gerekmez.
+struct AgentStatus: Decodable {
+    let ozet: String?
+    let kontrol: String?
+    let satirlar: [AgentStatusRow]?
+}
+
+struct AgentStatusRow: Decodable, Identifiable {
+    let coin: String
+    let durum: String?
+    let metin: String?
+    let uzaklikPct: Double?
+
+    var id: String { coin }
+
+    enum CodingKeys: String, CodingKey {
+        case coin, durum, metin
+        case uzaklikPct = "uzaklik_pct"
+    }
 }

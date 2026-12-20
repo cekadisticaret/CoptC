@@ -145,6 +145,7 @@ struct LevAccountSection: View {
                     }
                 }
             }
+            if let d = a.durum { AgentStatusCard(status: d) }
             HStack(alignment: .top, spacing: 12) {
                 ForEach(["BTC", "ETH"], id: \.self) { c in coinTile(c) }
             }
@@ -295,6 +296,7 @@ struct SpotAccountSection: View {
                     }
                 }
             }
+            if let d = a.durum { AgentStatusCard(status: d) }
             GlowCard {
                 VStack(alignment: .leading, spacing: 16) {
                     CardTitle(icon: "chart.pie.fill", title: "Doluluk", trailing: a.btcIzin == true ? "kırılım açık" : "kırılım kapalı")
@@ -366,6 +368,51 @@ struct SpotAccountSection: View {
             }
             if let r = a.kurallar {
                 Text(r).font(.system(size: 10)).foregroundStyle(DS.mut).padding(.horizontal, 4)
+            }
+        }
+    }
+}
+
+// MARK: - Durum kartı
+
+/// Her iki hesapta: neden bekliyor, hangi seviyede sinyal gelir (metinler sunucudan).
+struct AgentStatusCard: View {
+    let status: AgentStatus
+
+    private func tint(_ d: String?) -> Color {
+        let u = (d ?? "").uppercased()
+        if u.hasPrefix("AÇIK") || u == "TUT" { return DS.lime }
+        if u == "KAPALI" { return DS.red }
+        return DS.mut
+    }
+
+    var body: some View {
+        GlowCard(glow: DS.purple, glow2: DS.lime) {
+            VStack(alignment: .leading, spacing: 12) {
+                CardTitle(icon: "hourglass", title: "Durum", trailing: nil)
+                if let o = status.ozet {
+                    Text(o).font(.system(size: 14, weight: .semibold)).foregroundStyle(DS.ink)
+                }
+                ForEach(status.satirlar ?? []) { r in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(r.coin).font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(DS.ink)
+                            if let d = r.durum, !d.isEmpty { SignalPill(text: d, color: tint(d)) }
+                            Spacer()
+                            if let u = r.uzaklikPct {
+                                Text(DS.pct(u)).font(.system(size: 12, weight: .bold)).foregroundStyle(DS.pnl(u))
+                            }
+                        }
+                        if let m = r.metin {
+                            Text(m).font(.system(size: 11)).foregroundStyle(DS.mut)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                if let k = status.kontrol {
+                    Text(k).font(.system(size: 10)).foregroundStyle(DS.mut)
+                }
             }
         }
     }
