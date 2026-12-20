@@ -76,7 +76,7 @@ def trades(df):
         if ret <= -LIQ: ret, why = -1 / LEV, "likidasyon"
         pnl = max(NOT * (ret - 2 * FEE - (FUND_L if d > 0 else FUND_S) * (k - i)), -MARGIN)
         T.append(dict(giris=df.index[i+1] if i + 1 < n else df.index[i], cikis=df.index[min(k, n-1)], yon="LONG" if d > 0 else "SHORT",
-                      giris_fiyat=round(e, 2), cikis_fiyat=round(xp, 2), stop=round(e * (1 - d * STOP), 2), pnl=round(pnl, 2), neden=why, acik=acik))
+                      giris_fiyat=round(e, 8), cikis_fiyat=round(xp, 8), stop=round(e * (1 - d * STOP), 8), pnl=round(pnl, 2), neden=why, acik=acik))
         i = nxt if (nxt is not None and why != "açık") else k   # stop sonrası yeni kesişimi bekle
     return pd.DataFrame(T)
 

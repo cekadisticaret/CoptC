@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kripto Ajan · Kaldıraçsız (Kripto Trend) kağıt portföy işi, 100.000 USDT, yalnız LONG.
+"""Kripto Ajan · Kaldıraçsız (Kırılım-20) kağıt portföy işi, 100.000 USDT, yalnız LONG. BTC/ETH/SOL hariç.
 
   python3 job.py daily    # her gün 00:02 UTC (03:02 TSİ): Binance günlük veri → AL/SAT → kağıt defter
   python3 job.py watch    # saatte bir: canlı fiyatla portföy değeri
@@ -146,7 +146,8 @@ def build_durum(core, C, V, W, A, btc_ok, poz: dict) -> dict:
     # bugünkü işlem evreni (core.weights ile aynı likidite kuralı)
     alive = C.notna()
     turn = V.where(alive).rolling(60, min_periods=30).median()
-    liq = (turn.rank(axis=1, ascending=False) <= core.TOP) & alive & (alive.rolling(core.HIST).sum() >= core.HIST)
+    turn = turn.drop(columns=[c for c in getattr(core, "EXCL", ()) if c in turn.columns])
+    liq = (turn.rank(axis=1, ascending=False) <= core.TOP) & alive[turn.columns] & (alive[turn.columns].rolling(core.HIST).sum() >= core.HIST)
     evren = [c for c in turn.iloc[-1].sort_values(ascending=False).index if bool(liq.iloc[-1].get(c, False))]
     hi = C.ffill().rolling(core.ENTRY_N).max().shift(1).iloc[-1]
     aday = []
@@ -225,19 +226,19 @@ def summary() -> dict:
     win = [t for t in satis if t.get("kar_%", 0) > 0]
     yatirim = sum(float(p.get("deger", 0)) for p in poz)
     return {
-        "ok": True, "algo": "Kripto Trend (kaldıraçsız)", "baslangic_kasa": SERMAYE,
+        "ok": True, "algo": "Kırılım-20 (kaldıraçsız)", "baslangic_kasa": SERMAYE,
         "deger": round(deger, 2), "nakit": round(float(st.get("nakit", SERMAYE)), 2),
         "yatirim": round(yatirim, 2), "doluluk_pct": round(yatirim / deger * 100, 1) if deger else 0,
         "pnl": round(deger - SERMAYE, 2), "pnl_pct": round((deger - SERMAYE) / SERMAYE * 100, 2),
         "poz": poz, "defter": list(reversed(defter))[:80], "satis_n": len(satis),
         "isabet": round(len(win) / len(satis) * 100, 1) if satis else None,
-        "cekirdek": st.get("cekirdek") or {}, "btc_izin": st.get("btc_izin"),
+        "cekirdek": {}, "btc_izin": st.get("btc_izin"),
         "btc_sma100": st.get("btc_sma100"), "son_bar": st.get("son"),
         "gunluk_at": st.get("gunluk_at"), "fiyat_at": st.get("fiyat_at"),
         "durum": _load_durum(),
-        "kurallar": "%50 çekirdek: BTC/ETH (%25'er) günlük kapanış SMA50 üstünde tut, altında sat · "
-                    "%50 kırılım: en likit 20 coin, 50 gün zirvesi kırılımı + BTC>SMA100, 10 slot × %5, "
-                    "çıkış 10 gün dibinin altı · kaldıraçsız, yalnız alım",
+        "kurallar": "BTC/ETH/SOL ve stabil coinler hariç en likit 20 coin (60 günlük medyan hacim, ≥200 gün geçmiş) · "
+                    "giriş: kapanış 50 günlük zirveyi kırarsa ve BTC kapanışı SMA100 üstündeyse · 10 slot × %10 "
+                    "(oynaklık %80 üstündeyse küçülür) · çıkış: kapanış 10 günlük dibin altına inerse · kaldıraçsız, yalnız alım",
     }
 
 

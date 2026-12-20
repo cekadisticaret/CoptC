@@ -13,7 +13,8 @@ struct CryptoAgentView: View {
 
     private var subsKey: String {
         let spot = (appState.cryptoAgent?.spot?.poz ?? []).map(\.coin)
-        return Array(Set(["BTC", "ETH"] + spot)).sorted().joined(separator: ",")
+        let lev = appState.cryptoAgent?.kaldirac?.coinList ?? ["BTC", "ETH"]
+        return Array(Set(lev + spot)).sorted().joined(separator: ",")
     }
 
     var body: some View {
@@ -22,8 +23,8 @@ struct CryptoAgentView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     ScreenHeader(lead: "Kripto", accent: "Ajan",
                                  subtitle: side == .lev
-                                    ? "Kaldıraç Trend-50 · BTC/ETH · 200 USDT × 10x · günlük kapanış 03:00"
-                                    : "Kripto Trend · kaldıraçsız · BTC/ETH çekirdek + 20 coin kırılım",
+                                    ? "\(appState.cryptoAgent?.kaldirac?.algo ?? "Kaldıraçlı") · \((appState.cryptoAgent?.kaldirac?.coinList ?? []).joined(separator: "/")) · 200 USDT × 10x · 03:00"
+                                    : "\(appState.cryptoAgent?.spot?.algo ?? "Kaldıraçsız") · BTC/ETH/SOL hariç · günlük kapanış 03:00",
                                  icon: "sparkles", loading: appState.isLoading)
                     PillTabs(items: CryptoAgentSide.allCases, selection: $side, title: { $0.title })
                     LiveDot()
@@ -71,6 +72,13 @@ struct CryptoAgentView: View {
 }
 
 private func usdt(_ v: Double?, _ d: Int = 2) -> String { DS.num(v, digits: d) }
+
+/// Fiyat biçimi: büyük fiyatta az, küçük fiyatta (DOGE, XLM…) çok basamak.
+private func px(_ v: Double?) -> String {
+    guard let v else { return "—" }
+    let a = abs(v)
+    return DS.num(v, digits: a >= 1000 ? 0 : (a >= 1 ? 2 : (a >= 0.01 ? 4 : 6)))
+}
 
 private func shortDate(_ s: String?) -> String {
     guard let s, s.count >= 10 else { return s ?? "—" }
@@ -141,18 +149,18 @@ struct LevAccountSection: View {
                     HStack(spacing: 10) {
                         chip("Kasa", usdt(a.kasa, 0))
                         chip("Açık k/z", usdt(openLive))
-                        chip("Teminat", "\(usdt(a.kullanilanTeminat, 0))/400")
+                        chip("Teminat", "\(usdt(a.kullanilanTeminat, 0))/\(usdt(a.teminatMax ?? 400, 0))")
                     }
                 }
             }
             if let d = a.durum { AgentStatusCard(status: d) }
-            HStack(alignment: .top, spacing: 12) {
-                ForEach(["BTC", "ETH"], id: \.self) { c in coinTile(c) }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                ForEach(a.coinList ?? ["BTC", "ETH"], id: \.self) { c in coinTile(c) }
             }
-            section("Açık pozisyonlar", trailing: "\((a.acik ?? []).count)/2") {
+            section("Açık pozisyonlar", trailing: "\((a.acik ?? []).count)/\(a.maxPoz ?? 2)") {
                 if (a.acik ?? []).isEmpty {
                     RowCard {
-                        Text("Açık pozisyon yok · bir sonraki SMA50 kesişimi bekleniyor (günlük kapanış 03:00)")
+                        Text("Açık pozisyon yok · yeni SMA50 kesişimi bekleniyor (günlük kapanış 03:00)")
                             .font(.footnote).foregroundStyle(DS.mut)
                     }
                 }
@@ -194,12 +202,12 @@ struct LevAccountSection: View {
                 Image(systemName: up ? "arrow.up.right" : "arrow.down.right")
                     .foregroundStyle(up ? Color.black : DS.red)
             }
-            Text(usdt(live[c] ?? a.fiyatlar?[c] ?? info?.kapanis, c == "BTC" ? 0 : 2))
+            Text(px(live[c] ?? a.fiyatlar?[c] ?? info?.kapanis))
                 .font(.system(size: 24, weight: .semibold, design: .rounded))
                 .foregroundStyle(up ? Color.black : DS.ink)
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
-            Text("SMA50 \(usdt(info?.sma50, 0)) · \(up ? "üstünde" : "altında")")
+            Text("SMA50 \(px(info?.sma50)) · \(up ? "üstünde" : "altında")")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(up ? Color.black.opacity(0.65) : DS.mut)
         }
@@ -221,8 +229,8 @@ struct LevAccountSection: View {
                         }
                     }
                     Text(t.acik == true
-                         ? "Giriş \(usdt(t.girisFiyat)) · stop \(usdt(t.stop)) · \(shortDate(t.giris))"
-                         : "\(usdt(t.girisFiyat)) → \(usdt(t.cikisFiyat)) · \(shortDate(t.giris))–\(shortDate(t.cikis))")
+                         ? "Giriş \(px(t.girisFiyat)) · stop \(px(t.stop)) · \(shortDate(t.giris))"
+                         : "\(px(t.girisFiyat)) → \(px(t.cikisFiyat)) · \(shortDate(t.giris))–\(shortDate(t.cikis))")
                         .font(.system(size: 11)).foregroundStyle(DS.mut).lineLimit(1).minimumScaleFactor(0.8)
                 }
                 Spacer(minLength: 4)
@@ -232,7 +240,7 @@ struct LevAccountSection: View {
                         .font(.system(size: 15, weight: .bold, design: .rounded))
                         .foregroundStyle(DS.pnl(p))
                     if t.acik == true {
-                        Text("anlık \(usdt(live[t.coin] ?? t.sonFiyat))").font(.system(size: 10)).foregroundStyle(DS.mut)
+                        Text("anlık \(px(live[t.coin] ?? t.sonFiyat))").font(.system(size: 10)).foregroundStyle(DS.mut)
                         if let g = stopGap(t) {
                             Text(String(format: "stopa %%%.2f", g))
                                 .font(.system(size: 10, weight: .semibold))
@@ -304,14 +312,16 @@ struct SpotAccountSection: View {
                                  center: "%\(Int(a.dolulukPct ?? 0))", caption: "yatırımda")
                         .frame(width: 170, height: 170)
                         .frame(maxWidth: .infinity)
-                    HStack(spacing: 10) {
-                        ForEach(["BTC", "ETH"], id: \.self) { c in
-                            let i = a.cekirdek?[c]
-                            chip("\(c) · \(i?.durum ?? "—")", "SMA50 \(usdt(i?.sma50, 0))")
+                    if let cek = a.cekirdek, !cek.isEmpty {
+                        HStack(spacing: 10) {
+                            ForEach(cek.keys.sorted(), id: \.self) { c in
+                                let i = cek[c]
+                                chip("\(c) · \(i?.durum ?? "—")", "SMA50 \(px(i?.sma50))")
+                            }
                         }
                     }
                     Text(a.btcIzin == true
-                         ? "BTC SMA100 üstünde: 20 coinde kırılım girişlerine izin var."
+                         ? "BTC SMA100 üstünde: likit 20 coinde kırılım girişlerine izin var."
                          : "BTC SMA100 (\(usdt(a.btcSma100, 0))) altında: yeni kırılım girişi yok, para USDT'de bekliyor.")
                         .font(.system(size: 11)).foregroundStyle(DS.mut)
                 }
@@ -327,7 +337,7 @@ struct SpotAccountSection: View {
                             SymbolAvatar(text: p.coin, size: 42)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(p.coin).font(.system(size: 15, weight: .semibold, design: .rounded)).foregroundStyle(DS.ink)
-                                Text("Giriş \(usdt(p.giris, 4)) · \(shortDate(p.tarih))").font(.system(size: 11)).foregroundStyle(DS.mut)
+                                Text("Giriş \(px(p.giris)) · \(shortDate(p.tarih))").font(.system(size: 11)).foregroundStyle(DS.mut)
                             }
                             Spacer()
                             VStack(alignment: .trailing, spacing: 3) {

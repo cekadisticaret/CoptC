@@ -25,10 +25,12 @@ import argparse, glob, json, os, time, urllib.request
 import numpy as np, pandas as pd
 
 SERMAYE = 100_000.0
-CORE = ("BTC", "ETH"); CORE_W = 0.25; CORE_SMA = 50
-TOP, K, SLOT_W, ENTRY_N, EXIT_N, BTC_SMA, VOL_TGT, MOM_N, HIST = 20, 10, 0.05, 50, 10, 100, 0.80, 90, 200
+CORE = (); CORE_W = 0.0; CORE_SMA = 50   # 2026-12-20: çekirdek kaldırıldı, sermayenin tamamı kırılımda
+TOP, K, SLOT_W, ENTRY_N, EXIT_N, BTC_SMA, VOL_TGT, MOM_N, HIST = 20, 10, 0.10, 50, 10, 100, 0.80, 90, 200
 COST, FUND = 0.001, 0.11 / 365
-STABLE = {"USDT", "USDC", "BUSD", "TUSD", "FDUSD", "DAI", "USDP", "USDE", "USD1", "PYUSD", "RLUSD", "EUR", "XUSD", "BFUSD"}
+STABLE = {"USDT", "USDC", "BUSD", "TUSD", "FDUSD", "DAI", "USDP", "USDE", "USD1", "PYUSD", "RLUSD", "EUR", "XUSD", "BFUSD",
+          "USDS", "USDD", "GUSD", "LUSD", "FRAX", "SUSD", "EURI", "AEUR", "USDB", "USTC", "PAXG", "XAUT"}
+EXCL = {"BTC", "ETH", "SOL"}   # işlem evreninden hariç (BTC yalnız filtre için yüklenir)
 
 # Yahoo sembolleri (Binance perp'te işlem gören / görmüş coinler; LUNC, FTT gibi çökenler bilerek var)
 YAHOO = """BTC ETH BNB SOL XRP ADA DOGE TRX AVAX DOT LINK POL28321 LTC BCH ATOM UNI7083 ETC XLM FIL NEAR
@@ -102,7 +104,9 @@ def weights(C, V):
     for c in CORE:
         if c in C: W[c] = CORE_W * (C[c] > C[c].rolling(CORE_SMA).mean())
     turn = V.where(alive).rolling(60, min_periods=30).median()
-    liq = (turn.rank(axis=1, ascending=False) <= TOP) & alive & (alive.rolling(HIST).sum() >= HIST)
+    turn = turn.drop(columns=[c for c in EXCL if c in turn.columns])
+    liq = (turn.rank(axis=1, ascending=False) <= TOP) & alive[turn.columns] & (alive[turn.columns].rolling(HIST).sum() >= HIST)
+    liq = liq.reindex(columns=C.columns, fill_value=False)
     btc_ok = C["BTC"] > C["BTC"].rolling(BTC_SMA).mean()
     hi = C.rolling(ENTRY_N).max().shift(1); lo = C.rolling(EXIT_N).min().shift(1)
     ent = ((C > hi) & liq).mul(btc_ok, axis=0).fillna(False).values.astype(bool)

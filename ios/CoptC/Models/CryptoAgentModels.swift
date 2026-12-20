@@ -34,8 +34,14 @@ struct LevAccount: Decodable {
     let fiyatAt: String?
     let kurallar: String?
     let durum: AgentStatus?
+    let coinList: [String]?
+    let maxPoz: Int?
+    let teminatMax: Double?
 
     enum CodingKeys: String, CodingKey {
+        case coinList = "coin_list"
+        case maxPoz = "max_poz"
+        case teminatMax = "teminat_max"
         case ok, error, algo, baslangic, kasa, durum, pnl, zirve, durdur, teminat, kaldirac, acik, kapanan, isabet, coins, fiyatlar, kurallar
         case baslangicKasa = "baslangic_kasa"
         case acikKar = "acik_kar"

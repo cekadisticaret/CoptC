@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kripto Ajan · Kaldıraç Trend-50 kağıt hesap işi.
+"""Kripto Ajan · Kaldıraç Trend-50 Çoklu kağıt hesap işi (BTC ETH BNB XRP XLM DOGE; 2026-12-20 yeniden başladı).
 
   python3 job.py daily    # her gün 00:05 UTC (03:05 TSİ): günlük kapanıştan defteri yeniden hesapla
   python3 job.py watch    # saatte bir: canlı fiyatla açık kâr/zarar + stop uyarısı
@@ -18,11 +18,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 STATE = os.path.join(HERE, "state.json")
 START = os.getenv("KRIPTO_AJAN_START") or "2026-12-20"
-KASA, DUR, MARGIN, LEV = 3000.0, 2000.0, 200.0, 10
+ALGO = "Kaldıraç Trend-50 Çoklu"
+KASA, DUR, MARGIN, LEV, MAX_POS = 6000.0, 4500.0, 200.0, 10, 5
 NOT = MARGIN * LEV
 FEE = 0.0005
 FUND_L, FUND_S = 0.11 / 365, -0.03 / 365
-COINS = ("BTC", "ETH")
+COINS = ("BTC", "ETH", "BNB", "XRP", "XLM", "DOGE")   # sabit liste, SOL yok
 
 
 def _now() -> str:
@@ -32,9 +33,12 @@ def _now() -> str:
 def load() -> dict:
     try:
         with open(STATE, encoding="utf-8") as f:
-            return json.load(f)
+            st = json.load(f)
+        if st.get("algo") == ALGO:
+            return st
     except Exception:
-        return {"baslangic": START, "defter": [], "kasa": KASA, "zirve": KASA, "bildirilen": []}
+        pass
+    return {"algo": ALGO, "baslangic": START, "defter": [], "kasa": KASA, "zirve": KASA, "bildirilen": []}
 
 
 def save(st: dict) -> None:
@@ -78,7 +82,38 @@ def live_prices() -> dict:
     return out
 
 
-def run_daily() -> None:
+def _median_qv(coin: str) -> float:
+    """60 günlük medyan USDT hacmi (aynı gün aday fazlaysa öncelik için)."""
+    try:
+        u = f"https://fapi.binance.com/fapi/v1/klines?symbol={coin}USDT&interval=1d&limit=61"
+        k = json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=20).read())
+        v = sorted(float(r[7]) for r in k[:-1])
+        return v[len(v) // 2] if v else 0.0
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+def _portfolio(rows: list, vol: dict) -> list:
+    """Coin başı işlemleri zaman sırasıyla birleştirir: aynı anda en fazla MAX_POS pozisyon,
+    özkaynak (kapanan işlemlerle) zirveden DUR düşerse yeni işlem yok."""
+    rows = sorted(rows, key=lambda t: (t["giris"], -vol.get(t["coin"], 0)))
+    kept, kasa, zirve, dur = [], KASA, KASA, False
+    for t in rows:
+        # bu girişten önce kapanmış işlemleri kasaya yaz
+        for k in kept:
+            if not k["acik"] and not k.get("_say") and k["cikis"] <= t["giris"]:
+                k["_say"] = True; kasa += k["pnl"]; zirve = max(zirve, kasa)
+                dur = dur or kasa < zirve - DUR
+        acik_n = sum(1 for k in kept if k["acik"] or k["cikis"] > t["giris"])
+        if dur or acik_n >= MAX_POS:
+            continue
+        kept.append(t)
+    for k in kept:
+        k.pop("_say", None)
+    return kept
+
+
+def run_daily(dry: bool = False) -> None:
     import pandas as pd
     import kaldirac_core as core
     st = load()
@@ -89,7 +124,7 @@ def run_daily() -> None:
         df = core.fetch(coin, "binance")
         T = core.trades(df)
         sma = float(df.c.rolling(core.SMA_N).mean().iloc[-1])
-        coins[coin] = {"kapanis": round(float(df.c.iloc[-1]), 2), "sma50": round(sma, 2),
+        coins[coin] = {"kapanis": round(float(df.c.iloc[-1]), 8), "sma50": round(sma, 8),
                        "trend": "YUKARI" if df.c.iloc[-1] > sma else "ASAGI", "bar": str(df.index[-1].date())}
         if len(T):
             T.insert(0, "coin", coin)
@@ -98,8 +133,13 @@ def run_daily() -> None:
     if rows:
         Y = pd.concat(rows).sort_values("giris")
         defter = json.loads(Y.to_json(orient="records", date_format="iso"))
+        defter = _portfolio(defter, {c: _median_qv(c) for c in COINS})
     kapali = sum(t["pnl"] for t in defter if not t["acik"])
     st.update(defter=defter, kasa=round(KASA + kapali, 2), coins=coins, gunluk_at=_now())
+    if dry:   # kuru çalıştırma: bildirim yok, state.json'a yazılmaz
+        _mark_all(st)
+        print(json.dumps({"defter": defter, "kasa": st["kasa"], "durum": durum(st)}, ensure_ascii=False, indent=1))
+        return
 
     # bildirimler: yeni açılan / kapanan işlemler
     sent = set(st.get("bildirilen") or [])
@@ -108,7 +148,7 @@ def run_daily() -> None:
         if key_open not in sent:
             sent.add(key_open)
             _notify(f"Kripto Ajan: {t['coin']} {t['yon']} açıldı",
-                    f"Giriş {_fmt(t['giris_fiyat'])} · stop {_fmt(t['stop'])} · 200 USDT × 10x")
+                    f"Giriş {_fmt0(t['giris_fiyat'])} · stop {_fmt0(t['stop'])} · 200 USDT × 10x")
         if not t["acik"]:
             key_close = f"close:{t['coin']}:{t['giris']}:{t['yon']}"
             if key_close not in sent:
@@ -116,7 +156,7 @@ def run_daily() -> None:
                 neden = {"stop": "stop oldu", "ters kesişim": "ters kesişimle kapandı",
                          "likidasyon": "likidasyon"}.get(t["neden"], t["neden"])
                 _notify(f"Kripto Ajan: {t['coin']} {t['yon']} {neden}",
-                        f"Çıkış {_fmt(t['cikis_fiyat'])} · {t['pnl']:+.2f} USDT")
+                        f"Çıkış {_fmt0(t['cikis_fiyat'])} · {t['pnl']:+.2f} USDT")
     st["bildirilen"] = sorted(sent)
     _mark_all(st)
     save(st)
@@ -129,7 +169,7 @@ def _mark_all(st: dict, prices: dict | None = None) -> None:
     acik_kar = 0.0
     for t in st.get("defter") or []:
         if t["acik"] and t["coin"] in prices:
-            t["son_fiyat"] = round(prices[t["coin"]], 2)
+            t["son_fiyat"] = round(prices[t["coin"]], 8)
             t["canli_pnl"] = _mark(t, prices[t["coin"]])
             acik_kar += t["canli_pnl"]
         elif t["acik"]:
@@ -139,9 +179,9 @@ def _mark_all(st: dict, prices: dict | None = None) -> None:
     st["zirve"] = round(max(float(st.get("zirve", KASA)), eq), 2)
     durdur = eq < st["zirve"] - DUR
     if durdur and not st.get("durdur"):
-        _notify("Kripto Ajan: zarar sınırı aşıldı", f"Kasa zirveden {DUR:.0f} USDT düştü, sistem durdurulmalı")
+        _notify("Kripto Ajan: zarar sınırı aşıldı", f"Kasa zirveden {DUR:,.0f} USDT düştü, yeni işlem açılmayacak".replace(",", "."))
     st["durdur"] = bool(durdur)
-    st["fiyatlar"] = {k: round(v, 2) for k, v in prices.items()}
+    st["fiyatlar"] = {k: round(v, 8) for k, v in prices.items()}
     st["fiyat_at"] = _now()
 
 
@@ -158,7 +198,7 @@ def run_watch() -> None:
         if hit and key not in sent:
             sent.add(key)
             _notify(f"Kripto Ajan: {t['coin']} {t['yon']} stop seviyesinde",
-                    f"Fiyat {_fmt(px)} · stop {_fmt(t['stop'])} · işlem 03:00 kapanışında defterden düşülür")
+                    f"Fiyat {_fmt0(px)} · stop {_fmt0(t['stop'])} · işlem 03:00 kapanışında defterden düşülür")
     st["bildirilen"] = sorted(sent)
     _mark_all(st, prices)
     save(st)
@@ -172,6 +212,8 @@ def _p(x, sign=False) -> str:
 
 def _fmt0(x) -> str:
     x = float(x)
+    if x < 1:
+        return f"{x:.4f}".replace(".", ",")
     return _fmt(x) if x < 100 else f"{x:,.0f}".replace(",", ".")
 
 
@@ -221,7 +263,7 @@ def summary() -> dict:
     acik_kar = float(st.get("acik_kar", 0))
     win = [t for t in kapali if t["pnl"] > 0]
     return {
-        "ok": True, "algo": "Kaldıraç Trend-50", "baslangic": st.get("baslangic", START),
+        "ok": True, "algo": ALGO, "coin_list": list(COINS), "max_poz": MAX_POS, "teminat_max": MARGIN * MAX_POS, "baslangic": st.get("baslangic", START),
         "baslangic_kasa": KASA, "kasa": round(kasa, 2), "acik_kar": round(acik_kar, 2),
         "ozkaynak": round(kasa + acik_kar, 2), "pnl": round(kasa + acik_kar - KASA, 2),
         "pnl_pct": round((kasa + acik_kar - KASA) / KASA * 100, 2),
@@ -232,9 +274,9 @@ def summary() -> dict:
         "coins": st.get("coins") or {}, "fiyatlar": st.get("fiyatlar") or {},
         "gunluk_at": st.get("gunluk_at"), "fiyat_at": st.get("fiyat_at"),
         "durum": durum(st),
-        "kurallar": "BTC ve ETH · günlük kapanış (03:00) SMA50 yukarı kesişim LONG, aşağı SHORT · "
-                    "200 USDT × 10x · stop %5 · kâr al yok, ters kesişimde çevir · "
-                    "kasa 3.000 USDT, zirveden 2.000 düşüşte dur",
+        "kurallar": "BTC, ETH, BNB, XRP, XLM, DOGE · günlük kapanış (03:00) SMA50'yi yukarı keserse LONG, aşağı keserse SHORT · "
+                    "200 USDT × 10x · stop %5 · kâr al yok, ters kesişimde çevir · en fazla 5 pozisyon · "
+                    "kasa 6.000 USDT, zirveden 4.500 düşüşte yeni işlem yok",
     }
 
 
@@ -250,5 +292,7 @@ if __name__ == "__main__":
         _locked(run_daily)
     elif cmd == "watch":
         _locked(run_watch)
+    elif cmd == "plan":
+        run_daily(dry=True)
     else:
         print(json.dumps(summary(), ensure_ascii=False, indent=1)[:3000])
