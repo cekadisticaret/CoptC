@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// BIST sekmesi · Trend-20 — sinyaller (AL / SAT / TUT) ve 100.000 TL kağıt portföy.
+/// BIST sekmesi · Trend-20 — sinyaller (AL / SAT / TUT) ve kağıt portföy.
 struct BistTrendSection: View {
     let feed: BistPaperFeed?
     let error: String?
@@ -77,7 +77,7 @@ struct BistTrendSection: View {
                 }
                 HStack(spacing: 10) {
                     chip("Nakit", "\(DS.num(f.cash, digits: 0)) TL")
-                    chip("Doluluk", sig?.slots ?? "\((f.positions ?? []).count)/20")
+                    chip("Doluluk", sig?.slots ?? "\((f.positions ?? []).count)/\(f.maxSlots ?? 20)")
                     chip("Kazanma", f.winRate.map { String(format: "%%%.0f", $0) } ?? "—")
                 }
             }
@@ -166,11 +166,12 @@ struct BistTrendSection: View {
 
     private func ringCard(_ f: BistPaperFeed) -> some View {
         let n = (f.positions ?? []).count
+        let slots = max(f.maxSlots ?? 20, 1)
         let invested = max(0, (f.equity ?? 0) - (f.cash ?? 0))
         return GlowCard {
             VStack(alignment: .leading, spacing: 16) {
-                CardTitle(icon: "chart.pie.fill", title: "Portföy dağılımı", trailing: "20 slot")
-                GradientRing(progress: Double(n) / 20.0, lineWidth: 20, center: "\(n)", caption: "pozisyon")
+                CardTitle(icon: "chart.pie.fill", title: "Portföy dağılımı", trailing: "\(slots) slot")
+                GradientRing(progress: Double(n) / Double(slots), lineWidth: 20, center: "\(n)", caption: "pozisyon")
                     .frame(width: 180, height: 180)
                     .frame(maxWidth: .infinity)
                 HStack {

@@ -27,7 +27,7 @@ struct BistTabView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     if mode == .agent {
                         ScreenHeader(lead: "BIST", accent: "Ajan",
-                                     subtitle: "Trend-20 · en likit 60 hisse · günlük kapanış · 100.000 TL kağıt portföy",
+                                     subtitle: "Trend-20 · en likit 60 hisse · günlük kapanış · kağıt portföy",
                                      icon: "cpu", loading: appState.isLoading)
                         BistTrendSection(feed: appState.bistPaper?.applying(stream.bist), error: appState.bistPaperError,
                                          streaming: stream.connected)
@@ -129,7 +129,7 @@ struct BistTabView: View {
 
     private var subtitleLine: String {
         if appState.bistSide == .trend {
-            return "Trend-20 · en likit 60 hisse · günlük kapanış · 100.000 TL kağıt portföy"
+            return "Trend-20 · en likit 60 hisse · günlük kapanış · kağıt portföy"
         }
         var bits: [String] = [feed?.subtitle ?? "BIST 100 · 1 saat · EMA5/13 + RSI5"]
         if feed?.session == true { bits.append("seans açık") }

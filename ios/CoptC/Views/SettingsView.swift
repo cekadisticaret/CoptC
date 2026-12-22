@@ -28,7 +28,7 @@ struct SettingsView: View {
                                 Text("Hesabım")
                                     .font(.system(size: 20, weight: .semibold, design: .rounded))
                                     .foregroundStyle(DS.ink)
-                                Text("Kağıt portföy · 100.000 TL")
+                                Text("Kağıt portföy")
                                     .font(.system(size: 12))
                                     .foregroundStyle(DS.mut)
                             }

@@ -22,6 +22,7 @@ struct BistPaperFeed: Decodable {
     var openPnlTl: Double?
     var openPnlPct: Double?
     var positionsValue: Double?
+    let maxSlots: Int?
     let sessionOpen: Bool?
     let priceDelayMin: Int?
 
@@ -35,6 +36,7 @@ struct BistPaperFeed: Decodable {
         case openPnlTl = "open_pnl_tl"
         case openPnlPct = "open_pnl_pct"
         case positionsValue = "positions_value"
+        case maxSlots = "max_slots"
         case sessionOpen = "session_open"
         case priceDelayMin = "price_delay_min"
     }

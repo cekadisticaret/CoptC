@@ -29,13 +29,14 @@ class _LazyCore:
 
 
 core = _LazyCore()
-K = 20
+MAX_POS = 10  # en fazla açık pozisyon (kasa 200.000 / hisse başı 20.000)
 
 TZ = ZoneInfo("Europe/Istanbul")
 PRICES = os.path.join(HERE, "data", "prices")
 SIGNALS = os.path.join(HERE, "signals.json")
 PAPER = os.path.join(HERE, "paper.json")
-START_CASH = 100_000.0
+START_CASH = 200_000.0
+SLOT_TL = 20_000.0  # hisse başına alım tutarı (komisyon dahil)
 COST = 0.002  # tek yön %0,2 (trend20_core.COST ile aynı)
 UA = {"User-Agent": "Mozilla/5.0"}
 
@@ -112,7 +113,7 @@ def run_signal() -> None:
     held = set(paper["positions"])
     tgt = {sym(c) for c in C.columns[target]}
     sells = sorted(held - tgt)
-    free = core.K - (len(held) - len(sells))
+    free = MAX_POS - (len(held) - len(sells))
     buys_all = sorted(tgt - held, key=lambda s: -float(mom.get(s + ".IS", 0) or 0))
     buys = buys_all[:max(free, 0)]
     keep = sorted(held & tgt)
@@ -129,14 +130,16 @@ def run_signal() -> None:
         "xu100": round(float(xu.iloc[-1]), 2), "xu100_sma100": round(xu_sma, 2),
         "xu100_on": bool(xu.iloc[-1] > xu_sma),
         "al": [row(s) for s in buys], "sat": [row(s) for s in sells], "tut": [row(s) for s in keep],
-        "slots": f"{len(keep) + len(buys)}/{K}",
-        "rules": "Giriş: kapanış>SMA100, SMA50>SMA200, XU100>SMA100 · Çıkış: kapanış<SMA100 · 20 slot, eşit ağırlık",
+        "slots": f"{len(keep) + len(buys)}/{MAX_POS}",
+        "rules": "Giriş: kapanış>SMA100, SMA50>SMA200, XU100>SMA100 · Çıkış: kapanış<SMA100 · en fazla 10 hisse, hisse başı 20.000 TL",
     }
     _dump(SIGNALS, sig)
 
     # bekleyen emirler: bir sonraki açılışta doldurulacak
     paper["pending"] = ([{"side": "SAT", "symbol": s, "signal_date": bar.isoformat()} for s in sells]
-                        + [{"side": "AL", "symbol": s, "signal_date": bar.isoformat()} for s in buys])
+                        + [{"side": "AL", "symbol": s, "signal_date": bar.isoformat()} for s in buys]
+                        # tek seferlik tamamlama emri: pozisyon hâlâ tutuluyorsa açılışa kadar korunur
+                        + [o for o in paper["pending"] if o.get("topup") and o["symbol"] in keep])
     paper["last"].update({s: close[s] for s in held if s in close})
     paper["marked_at"] = now().isoformat(timespec="seconds")
     _dump(PAPER, paper)
@@ -193,15 +196,24 @@ def run_fill() -> None:
                                 "entry_price": p["entry_price"], "exit_date": ts[:10], "exit_price": round(px, 2),
                                 "pnl": round(pnl, 2), "pnl_pct": round(pnl / p["cost"] * 100, 2)})
         done.append(f"{o['symbol']} satıldı {px:.2f} TL ({pnl / p['cost'] * 100:+.2f}%)")
-    equity = paper["cash"] + sum(p["qty"] * paper["last"].get(s, p["entry_price"]) for s, p in paper["positions"].items())
     for o in [o for o in paper["pending"] if o["side"] == "AL" and o["symbol"] in opens]:
         px = opens[o["symbol"]]
-        alloc = min(equity / core.K, paper["cash"])
+        old = paper["positions"].get(o["symbol"]) if o.get("topup") else None
+        if o.get("topup") and not old:
+            continue
+        alloc = min(SLOT_TL - (old["cost"] if old else 0), paper["cash"])
         qty = int(alloc // (px * (1 + COST)))
         if qty <= 0:
             continue
         cost = qty * px * (1 + COST)
         paper["cash"] -= cost
+        if old:  # tamamlama: lot ve maliyet eklenir, giriş fiyatı ağırlıklı ortalama olur
+            n = old["qty"] + qty
+            old["entry_price"] = round((old["qty"] * old["entry_price"] + qty * px) / n, 2)
+            old["qty"], old["cost"] = n, round(old["cost"] + cost, 2)
+            paper["last"][o["symbol"]] = round(px, 2)
+            done.append(f"{o['symbol']} tamamlandı {px:.2f} TL × {qty} lot (toplam {n})")
+            continue
         paper["positions"][o["symbol"]] = {"qty": qty, "entry_price": round(px, 2), "entry_date": ts[:10],
                                            "cost": round(cost, 2)}
         paper["last"][o["symbol"]] = round(px, 2)
@@ -230,7 +242,7 @@ def summary() -> dict:
     tr = paper["trades"]
     wins = sum(1 for t in tr if t["pnl"] > 0)
     return {
-        "ok": True, "start_cash": paper["start_cash"], "started": paper.get("started"),
+        "ok": True, "max_slots": MAX_POS, "slot_tl": SLOT_TL, "start_cash": paper["start_cash"], "started": paper.get("started"),
         "cash": round(paper["cash"], 2), "equity": round(equity, 2),
         "pnl": round(equity - paper["start_cash"], 2),
         "pnl_pct": round((equity / paper["start_cash"] - 1) * 100, 2),
