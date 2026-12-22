@@ -77,7 +77,7 @@ struct BistTrendSection: View {
                 }
                 HStack(spacing: 10) {
                     chip("Nakit", "\(DS.num(f.cash, digits: 0)) TL")
-                    chip("Doluluk", sig?.slots ?? "\((f.positions ?? []).count)/\(f.maxSlots ?? 20)")
+                    chip("Doluluk", f.maxSlots.map { "\((f.positions ?? []).count)/\($0)" } ?? sig?.slots ?? "—")
                     chip("Kazanma", f.winRate.map { String(format: "%%%.0f", $0) } ?? "—")
                 }
             }
