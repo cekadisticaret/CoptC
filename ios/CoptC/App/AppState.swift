@@ -35,6 +35,8 @@ final class AppState: ObservableObject {
     @Published var bistSide: BistSide = .up
     @Published var bistPaper: BistPaperFeed?
     @Published var bistPaperError: String?
+    @Published var bistStop20: BistPaperFeed?
+    @Published var bistStop20Error: String?
     @Published var cryptoAgent: CryptoAgentFeed?
     @Published var cryptoAgentError: String?
     @Published var cryptoGainerFeed: CryptoGainerFeed?
@@ -416,6 +418,23 @@ final class AppState: ObservableObject {
             if !silent || bistPaper == nil {
                 bistPaperError = error.localizedDescription
             }
+        }
+    }
+
+    /// İkinci kağıt portföy (Trend-20 + %20 stop). Hatası ana portföyü etkilemez.
+    func refreshBistStop20() async {
+        let url = coptcBaseURL
+        do {
+            let feed = try await Task { try await APIClient.shared.bistStop20(baseURL: url) }.value
+            if feed.ok == false {
+                bistStop20Error = feed.error ?? "Veri alınamadı"
+            } else {
+                bistStop20 = feed
+                bistStop20Error = nil
+            }
+        } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
+            if bistStop20 == nil { bistStop20Error = error.localizedDescription }
         }
     }
 

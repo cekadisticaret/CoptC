@@ -29,8 +29,11 @@ struct BistTabView: View {
                         ScreenHeader(lead: "BIST", accent: "Ajan",
                                      subtitle: "Trend-20 · en likit 60 hisse · günlük kapanış · kağıt portföy",
                                      icon: "cpu", loading: appState.isLoading)
-                        BistTrendSection(feed: appState.bistPaper?.applying(stream.bist), error: appState.bistPaperError,
-                                         streaming: stream.connected)
+                        let main = appState.bistPaper?.applying(stream.bist)
+                        let stop20 = appState.bistStop20?.applying(stream.bist)
+                        if let main { BistCompareCard(main: main, stop20: stop20) }
+                        BistTrendSection(feed: main, error: appState.bistPaperError, streaming: stream.connected,
+                                         afterPositions: AnyView(BistStop20Card(feed: stop20, error: appState.bistStop20Error)))
                     } else {
                         ScreenHeader(lead: "BIST", accent: appState.bistSide.title,
                                      subtitle: subtitleLine, icon: "chart.line.uptrend.xyaxis",
@@ -68,12 +71,15 @@ struct BistTabView: View {
     /// Socket'ten istenecek açık pozisyonlar ("BIST:ENERY,…").
     private var subsKey: String {
         guard mode == .agent else { return "" }
-        return (appState.bistPaper?.positions ?? []).map { "BIST:" + $0.symbol }.sorted().joined(separator: ",")
+        let rows = (appState.bistPaper?.positions ?? []) + (appState.bistStop20?.positions ?? [])
+        return Set(rows.map { "BIST:" + $0.symbol }).sorted().joined(separator: ",")
     }
 
     private func reload(silent: Bool) async {
         if mode == .agent {
+            async let second: Void = appState.refreshBistStop20()
             await appState.refreshBistPaper(silent: silent)
+            await second
         } else {
             if appState.bistSide == .trend { appState.bistSide = .up }
             await appState.refreshBist(silent: silent)

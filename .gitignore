@@ -24,3 +24,7 @@ ios/.signing/
 ios/build/
 ios/CoptC.xcodeproj/
 ios/*.xcworkspace/
+
+bist_trend20_stop20/state.json*
+bist_trend20_stop20/history.jsonl
+bist_trend20_stop20/live_prices.json

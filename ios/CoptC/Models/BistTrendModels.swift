@@ -25,9 +25,13 @@ struct BistPaperFeed: Decodable {
     let maxSlots: Int?
     let sessionOpen: Bool?
     let priceDelayMin: Int?
+    /// Yalnız bist-paper-stop20: "waiting" (henüz başlamadı) · "active"
+    let status: String?
+    let message: String?
+    var isWaiting: Bool { status == "waiting" }
 
     enum CodingKeys: String, CodingKey {
-        case ok, error, started, cash, equity, pnl, positions, pending, trades, closed, signals
+        case ok, error, started, cash, equity, pnl, positions, pending, trades, closed, signals, status, message
         case startCash = "start_cash"
         case pnlPct = "pnl_pct"
         case winRate = "win_rate"
@@ -89,13 +93,19 @@ struct BistPaperPosition: Decodable, Identifiable {
     var pnlTl: Double?
     /// true: seans fiyatı (gecikmeli) · false: son kayıtlı kapanış
     var live: Bool?
+    /// Yalnız bist-paper-stop20: alıştan beri en yüksek kapanış, stop seviyesi, SMA100
+    let peakClose: Double?
+    let stopLevel: Double?
+    let sma100: Double?
 
     var id: String { symbol }
     var price: Double? { lastPrice ?? last }
     var profit: Double? { pnlTl ?? pnl }
 
     enum CodingKeys: String, CodingKey {
-        case symbol, qty, last, value, pnl, cost, live
+        case symbol, qty, last, value, pnl, cost, live, sma100
+        case peakClose = "peak_close"
+        case stopLevel = "stop_level"
         case lastPrice = "last_price"
         case lastPriceTime = "last_price_time"
         case pnlTl = "pnl_tl"

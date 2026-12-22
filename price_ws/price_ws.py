@@ -12,7 +12,7 @@ Ayrıca her 5 sn'de prices.json yazar (diğer işler okuyabilsin).
 """
 from __future__ import annotations
 
-import asyncio, json, logging, os, signal, sys, time
+import asyncio, importlib.util, json, logging, os, signal, sys, time
 
 import websockets
 
@@ -22,6 +22,7 @@ SRC = os.getenv("PRICE_WS_SRC") or "wss://fstream.binance.com/market/ws/!markPri
 HOST, PORT = "127.0.0.1", int(os.getenv("PRICE_WS_PORT") or "8095")
 MAX_SUB = 300
 BIST_DIR = os.getenv("BIST_TREND20_DIR") or os.path.join(os.path.dirname(HERE), "bist_trend20")
+STOP20_VIEW = os.path.join(os.path.dirname(BIST_DIR), "bist_trend20_stop20", "view.py")
 BIST_EVERY = 30
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -68,6 +69,18 @@ async def binance_loop() -> None:
             delay = min(delay * 2, 60)
 
 
+def _stop20_poll(live: list[str]) -> dict:
+    """İkinci kağıt portföyün (Trend-20 + %20 stop) canlıda olmayan hisseleri; hata canlıyı etkilemez."""
+    try:
+        spec = importlib.util.spec_from_file_location("bist_stop20_view", STOP20_VIEW)
+        view = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(view)
+        return view.poll(live)
+    except Exception as e:  # noqa: BLE001
+        log.warning("stop20 fiyatı alınamadı: %s %s", type(e).__name__, str(e)[:120])
+        return {}
+
+
 async def bist_loop() -> None:
     """Açık BIST pozisyonlarının fiyatı; hata olursa kripto akışı etkilenmez."""
     global bist
@@ -79,6 +92,7 @@ async def bist_loop() -> None:
                     sys.path.append(BIST_DIR)
                 import live_price as mod
             rows = await asyncio.to_thread(mod.poll)
+            rows = {**await asyncio.to_thread(_stop20_poll, mod.open_symbols()), **rows}
             bist = {f"BIST:{s}": r for s, r in rows.items()}
         except Exception as e:  # noqa: BLE001
             log.warning("BIST fiyatı alınamadı: %s %s", type(e).__name__, str(e)[:120])

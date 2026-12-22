@@ -5,6 +5,8 @@ struct BistTrendSection: View {
     let feed: BistPaperFeed?
     let error: String?
     var streaming = false
+    /// Açık pozisyonların altına eklenen içerik (ikinci portföy kartı)
+    var afterPositions: AnyView?
 
     private var sig: BistTrendSignals? { feed?.signals }
 
@@ -26,6 +28,7 @@ struct BistTrendSection: View {
             if let feed {
                 heroCard(feed)
                 positionsSection(feed)
+                if let afterPositions { afterPositions }
                 HStack(alignment: .top, spacing: 12) {
                     signalTile(title: "AL", count: sig?.al?.count ?? 0, rows: sig?.al ?? [], lime: true)
                     signalTile(title: "SAT", count: sig?.sat?.count ?? 0, rows: sig?.sat ?? [], lime: false)
