@@ -4,6 +4,7 @@ import SwiftUI
 struct BistTrendSection: View {
     let feed: BistPaperFeed?
     let error: String?
+    var streaming = false
 
     private var sig: BistTrendSignals? { feed?.signals }
 
@@ -287,7 +288,10 @@ struct BistTrendSection: View {
     private func positionsSection(_ f: BistPaperFeed) -> some View {
         let rows = f.positions ?? []
         return VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(text: "Açık pozisyonlar", trailing: "\(rows.count)")
+            HStack {
+                SectionLabel(text: "Açık pozisyonlar")
+                if !rows.isEmpty { liveBadge(f) }
+            }
             if rows.isEmpty {
                 RowCard { Text("Açık pozisyon yok").font(.footnote).foregroundStyle(DS.mut) }
             }
@@ -299,6 +303,13 @@ struct BistTrendSection: View {
                     .padding(.horizontal, 4)
             }
         }
+    }
+
+    /// CANLI: seans açık, socket bağlı ve fiyat akıştan/uçtan geliyor.
+    private func liveBadge(_ f: BistPaperFeed) -> some View {
+        let open = f.sessionOpen == true
+        let on = open && streaming && (f.positions ?? []).contains { $0.live == true }
+        return SignalPill(text: on ? "● CANLI" : (open ? "BAĞLANIYOR" : "SEANS KAPALI"), color: on ? DS.green : DS.mut)
     }
 
     private func positionCard(_ p: BistPaperPosition) -> some View {

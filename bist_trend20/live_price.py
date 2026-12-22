@@ -1,7 +1,7 @@
 """Açık pozisyonların anlık fiyatı (Yahoo, BIST için ~15 dk gecikmeli) — yalnız gösterim.
 
 paper.json'a yazmaz; al/sat kuralı ve cron işleri bu fiyatı kullanmaz.
-- Önbellek live_prices.json: seans içinde 3 dk, dışında 30 dk.
+- Önbellek live_prices.json: seans içinde 3 dk, dışında 30 dk (coptc-price-ws seansta 30 sn'de bir tazeler).
 - Aynı anda tek yenileme (dosya kilidi, beklemesiz); diğer istekler eldeki fiyatı alır.
 - İstek en çok WAIT saniye bekler; Yahoo yavaşsa yenileme arkada sürer.
 """
@@ -46,7 +46,7 @@ def _fetch(symbol: str):
         return symbol, None
 
 
-def _refresh(symbols: list[str]) -> None:
+def refresh(symbols: list[str]) -> None:
     try:
         with open(LOCK, "w") as lk:
             try:
@@ -81,11 +81,26 @@ def prices(symbols: list[str]) -> dict:
         return {}
     cache = _read()
     if any(_stale(cache.get(s)) for s in symbols):
-        th = threading.Thread(target=_refresh, args=(list(symbols),), name="bist-live-price", daemon=True)
+        th = threading.Thread(target=refresh, args=(list(symbols),), name="bist-live-price", daemon=True)
         th.start()
         th.join(WAIT)
         cache = _read()
     return {s: cache[s] for s in symbols if (cache.get(s) or {}).get("price")}
+
+
+def open_symbols() -> list[str]:
+    """Kağıt portföydeki açık semboller (paper.json yalnız okunur)."""
+    with open(os.path.join(HERE, "paper.json")) as f:
+        return sorted(json.load(f).get("positions") or {})
+
+
+def poll() -> dict:
+    """coptc-price-ws için: seansta her çağrıda, seans dışında yalnız bayatsa Yahoo'ya gider."""
+    syms = open_symbols()
+    if syms and (in_session() or any(_stale(_read().get(s)) for s in syms)):
+        refresh(syms)
+    cache = _read()
+    return {s: cache[s] for s in syms if (cache.get(s) or {}).get("price")}
 
 
 def _iso(ts: float) -> str:

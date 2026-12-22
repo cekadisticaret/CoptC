@@ -6,6 +6,7 @@ struct BistTabView: View {
     var mode: Mode = .scan
 
     @EnvironmentObject private var appState: AppState
+    @ObservedObject private var stream = PriceStream.shared
     @State private var query = ""
 
     private static let scanSides: [BistSide] = [.up, .down, .wait]
@@ -28,7 +29,8 @@ struct BistTabView: View {
                         ScreenHeader(lead: "BIST", accent: "Ajan",
                                      subtitle: "Trend-20 · en likit 60 hisse · günlük kapanış · 100.000 TL kağıt portföy",
                                      icon: "cpu", loading: appState.isLoading)
-                        BistTrendSection(feed: appState.bistPaper, error: appState.bistPaperError)
+                        BistTrendSection(feed: appState.bistPaper?.applying(stream.bist), error: appState.bistPaperError,
+                                         streaming: stream.connected)
                     } else {
                         ScreenHeader(lead: "BIST", accent: appState.bistSide.title,
                                      subtitle: subtitleLine, icon: "chart.line.uptrend.xyaxis",
@@ -44,6 +46,11 @@ struct BistTabView: View {
             .background(DSBackground())
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { await reload(silent: false) }
+            .task(id: subsKey) {
+                guard mode == .agent else { return }
+                PriceStream.shared.use(owner: "bist", bases: subsKey.split(separator: ",").map(String.init))
+            }
+            .onDisappear { if mode == .agent { PriceStream.shared.release(owner: "bist") } }
             .task {
                 if mode == .scan && appState.bistSide == .trend { appState.bistSide = .up }
                 await reload(silent: true)
@@ -56,6 +63,12 @@ struct BistTabView: View {
                 }
             }
         }
+    }
+
+    /// Socket'ten istenecek açık pozisyonlar ("BIST:ENERY,…").
+    private var subsKey: String {
+        guard mode == .agent else { return "" }
+        return (appState.bistPaper?.positions ?? []).map { "BIST:" + $0.symbol }.sorted().joined(separator: ",")
     }
 
     private func reload(silent: Bool) async {

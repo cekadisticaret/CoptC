@@ -8,6 +8,8 @@ final class PriceStream: ObservableObject {
     static let url = URL(string: "wss://macanaliz.online/coptc-ws/")!
 
     @Published private(set) var prices: [String: Double] = [:]
+    /// BIST fiyatlarının borsa zamanı (unix sn), anahtar "BIST:ENERY".
+    @Published private(set) var times: [String: Double] = [:]
     @Published private(set) var connected = false
     @Published private(set) var lastTick: Date?
 
@@ -32,6 +34,13 @@ final class PriceStream: ObservableObject {
     }
 
     func live(base: String) -> Double? { prices[base.uppercased()] }
+
+    /// BIST hissesinin akıştaki fiyatı ve fiyatın borsadaki zamanı.
+    func bist(_ symbol: String) -> (price: Double, time: Date)? {
+        let k = "BIST:" + symbol.uppercased()
+        guard let p = prices[k], let t = times[k] else { return nil }
+        return (p, Date(timeIntervalSince1970: t))
+    }
 
     func use(owner: String, bases: [String]) {
         owners[owner] = Set(bases.map { $0.uppercased() }.filter { !$0.isEmpty })
@@ -90,6 +99,9 @@ final class PriceStream: ObservableObject {
                             if let d = v as? Double { next[k] = d } else if let n = v as? NSNumber { next[k] = n.doubleValue }
                         }
                         self.prices = next
+                        if let bt = j["bt"] as? [String: Any] {
+                            for (k, v) in bt { if let n = v as? NSNumber { self.times[k] = n.doubleValue } }
+                        }
                         self.lastTick = Date()
                         self.connected = true
                         self.retry = 1

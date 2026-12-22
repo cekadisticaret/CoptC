@@ -6,11 +6,13 @@ Binance:  wss://fstream.binance.com/market/ws/!markPrice@arr@1s  (tüm kontratla
 Uygulama: ws://127.0.0.1:8095  (nginx: wss://macanaliz.online/coptc-ws/)
   istemci gönderir: {"sub": ["BTC", "ETH", "PEPE", ...]}   (base adı; 1000PEPE → PEPE, fiyat /1000)
   sunucu her saniye: {"t": 1797..., "p": {"BTC": 47059.5, ...}}   yalnız abone olunanlar
+BIST Trend-20 açık pozisyonları (Yahoo, ~15 dk gecikmeli; seansta 30 sn'de bir):
+  {"sub": ["BIST:ENERY"]} → {"t":…, "p": {"BIST:ENERY": 16.09}, "bt": {"BIST:ENERY": <fiyatın unix zamanı>}}
 Ayrıca her 5 sn'de prices.json yazar (diğer işler okuyabilsin).
 """
 from __future__ import annotations
 
-import asyncio, json, logging, os, signal, time
+import asyncio, json, logging, os, signal, sys, time
 
 import websockets
 
@@ -19,11 +21,14 @@ SNAP = os.path.join(HERE, "prices.json")
 SRC = os.getenv("PRICE_WS_SRC") or "wss://fstream.binance.com/market/ws/!markPrice@arr@1s"
 HOST, PORT = "127.0.0.1", int(os.getenv("PRICE_WS_PORT") or "8095")
 MAX_SUB = 300
+BIST_DIR = os.getenv("BIST_TREND20_DIR") or os.path.join(os.path.dirname(HERE), "bist_trend20")
+BIST_EVERY = 30
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("price_ws")
 
 prices: dict[str, float] = {}
+bist: dict[str, dict] = {}  # "BIST:ENERY" → {"price", "ts"}; prices.json'a yazılmaz
 last_src = 0.0
 clients: dict = {}
 
@@ -63,6 +68,32 @@ async def binance_loop() -> None:
             delay = min(delay * 2, 60)
 
 
+async def bist_loop() -> None:
+    """Açık BIST pozisyonlarının fiyatı; hata olursa kripto akışı etkilenmez."""
+    global bist
+    mod = None
+    while True:
+        try:
+            if mod is None:
+                if BIST_DIR not in sys.path:
+                    sys.path.append(BIST_DIR)
+                import live_price as mod
+            rows = await asyncio.to_thread(mod.poll)
+            bist = {f"BIST:{s}": r for s, r in rows.items()}
+        except Exception as e:  # noqa: BLE001
+            log.warning("BIST fiyatı alınamadı: %s %s", type(e).__name__, str(e)[:120])
+        await asyncio.sleep(BIST_EVERY)
+
+
+def payload(subs) -> str:
+    out = {"t": int(last_src), "p": {s: prices[s] for s in subs if s in prices}}
+    b = {s: bist[s] for s in subs if s in bist}
+    if b:
+        out["p"].update({s: r["price"] for s, r in b.items()})
+        out["bt"] = {s: r["ts"] for s, r in b.items()}
+    return json.dumps(out)
+
+
 async def handler(ws) -> None:
     clients[ws] = set()
     log.info("istemci bağlandı (%d)", len(clients))
@@ -72,8 +103,7 @@ async def handler(ws) -> None:
                 j = json.loads(msg)
                 subs = [str(s).upper()[:20] for s in (j.get("sub") or [])][:MAX_SUB]
                 clients[ws] = set(subs)
-                snap = {s: prices[s] for s in clients[ws] if s in prices}
-                await ws.send(json.dumps({"t": int(last_src), "p": snap}))
+                await ws.send(payload(clients[ws]))
             except Exception:  # noqa: BLE001
                 pass
     except websockets.ConnectionClosed:
@@ -92,9 +122,8 @@ async def broadcast_loop() -> None:
         for ws, subs in list(clients.items()):
             if not subs:
                 continue
-            snap = {s: prices[s] for s in subs if s in prices}
             try:
-                await ws.send(json.dumps({"t": t, "p": snap}))
+                await ws.send(payload(subs))
             except Exception:  # noqa: BLE001
                 pass
         if n % 5 == 0 and prices:
@@ -116,7 +145,8 @@ async def main() -> None:
         loop.add_signal_handler(s, stop.set)
     async with websockets.serve(handler, HOST, PORT, ping_interval=20, ping_timeout=20, max_size=65536):
         log.info("yayın %s:%d", HOST, PORT)
-        tasks = [asyncio.create_task(binance_loop()), asyncio.create_task(broadcast_loop())]
+        tasks = [asyncio.create_task(binance_loop()), asyncio.create_task(broadcast_loop()),
+                 asyncio.create_task(bist_loop())]
         await stop.wait()
         for t in tasks:
             t.cancel()
