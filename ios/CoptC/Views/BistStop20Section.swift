@@ -103,7 +103,7 @@ struct BistStop20Card: View {
         BigNumber(value: DS.num(f.equity), unit: "TL", size: 36)
         row("Başlangıçtan beri", "\(BistFmt.tl(f.pnl)) · \(DS.pct(f.pnlPct))", BistFmt.gain(f.pnl))
         row("Nakit", "\(DS.num(f.cash, digits: 0)) TL", DS.ink)
-        row("Doluluk", "\((f.positions ?? []).count)/\(f.maxSlots ?? 10)", DS.ink)
+        row("Doluluk", "\((f.positions ?? []).count)" + (f.maxSlots.map { "/\($0)" } ?? ""), DS.ink)
         if (f.positions ?? []).isEmpty {
             Text("Açık pozisyon yok").font(.footnote).foregroundStyle(DS.mut)
         }

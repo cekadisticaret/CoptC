@@ -81,7 +81,7 @@ struct BistTrendSection: View {
                 }
                 HStack(spacing: 10) {
                     chip("Nakit", "\(DS.num(f.cash, digits: 0)) TL")
-                    chip("Doluluk", f.maxSlots.map { "\((f.positions ?? []).count)/\($0)" } ?? sig?.slots ?? "—")
+                    chip("Doluluk", f.maxSlots.map { "\((f.positions ?? []).count)/\($0)" } ?? sig?.slots ?? "\((f.positions ?? []).count)")
                     chip("Kazanma", f.winRate.map { String(format: "%%%.0f", $0) } ?? "—")
                 }
             }
@@ -170,12 +170,14 @@ struct BistTrendSection: View {
 
     private func ringCard(_ f: BistPaperFeed) -> some View {
         let n = (f.positions ?? []).count
-        let slots = max(f.maxSlots ?? 20, 1)
         let invested = max(0, (f.equity ?? 0) - (f.cash ?? 0))
+        // Sunucu üst sınır göndermezse sabit sayı yazma: halka hissedeki para oranını gösterir.
+        let share = invested / max(f.equity ?? 0, 1)
+        let progress = f.maxSlots.map { Double(n) / Double(max($0, 1)) } ?? share
         return GlowCard {
             VStack(alignment: .leading, spacing: 16) {
-                CardTitle(icon: "chart.pie.fill", title: "Portföy dağılımı", trailing: "\(slots) slot")
-                GradientRing(progress: Double(n) / Double(slots), lineWidth: 20, center: "\(n)", caption: "pozisyon")
+                CardTitle(icon: "chart.pie.fill", title: "Portföy dağılımı", trailing: f.maxSlots.map { "\($0) slot" } ?? "\(n) hisse")
+                GradientRing(progress: progress, lineWidth: 20, center: "\(n)", caption: "pozisyon")
                     .frame(width: 180, height: 180)
                     .frame(maxWidth: .infinity)
                 HStack {
