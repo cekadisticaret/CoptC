@@ -7,7 +7,7 @@ def day(s): return int(datetime.fromisoformat(s + "T07:00:00").replace(tzinfo=ti
 
 STATE = {"start_cash": 200000.0, "cash": 180011.55, "started": "2026-12-19", "mirrored_at": "2026-12-23T10:25:04+03:00",
          "positions": {"ENERY": {"qty": 1315, "entry_price": 15.17, "entry_date": "2026-12-21", "cost": 19988.45, "ref_open": 15.17}},
-         "pending": [], "trades": [], "last": {"ENERY": 15.81}, "blocked": {}, "max_slots": 10, "slot_tl": 20000.0}
+         "pending": [], "trades": [], "last": {"ENERY": 15.81}, "blocked": {}, "max_pos": 20, "slot_tl": 50000.0, "min_buy": 45000.0}
 
 
 class View(unittest.TestCase):
@@ -35,9 +35,10 @@ class View(unittest.TestCase):
         self.assertEqual((s["ok"], s["status"], s["message"], s["positions"]), (True, "waiting", "23.12 10:25'te başlıyor", []))
 
     def test_sizing_comes_from_state(self):
-        for n, tl in ((10, 20000.0), (4, 50000.0)):
-            self.save(max_slots=n, slot_tl=tl); s = v.summary()
-            self.assertEqual((s["max_slots"], s["slot_tl"]), (n, tl))
+        # canlıdaki gibi: açık pozisyon + nakdin yettiği yeni alım, tarama sınırını aşmaz
+        for cash, limit, n in ((150006.08, 20, 4), (180011.55, 20, 4), (44999.0, 20, 1), (45000.0, 20, 2), (1e6, 5, 5)):
+            self.save(cash=cash, max_pos=limit); s = v.summary()
+            self.assertEqual((s["max_slots"], s["slot_tl"], s["min_buy"]), (n, 50000.0, 45000.0))
 
     def test_waiting_has_no_sizing_yet(self):
         self.assertIsNone(v.summary()["max_slots"])

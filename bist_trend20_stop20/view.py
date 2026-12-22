@@ -106,11 +106,18 @@ def _next_run() -> str:
     return f"{d:%d.%m} 10:25'te başlıyor"
 
 
+def _max_slots(st: dict) -> int:
+    """Canlı özetle aynı: açık pozisyon + nakdin yettiği yeni alım (bist_paper_stop20.room)."""
+    n = max(int((st["cash"] + st["slot_tl"] - st["min_buy"]) // st["slot_tl"]), 0)
+    return min(len(st["positions"]) + n, st["max_pos"])
+
+
 def summary() -> dict:
     st = _state()
     base = {"ok": True, "algo": NAME, "stop_pct": STOP * 100,
-            # slot ayarı aynalamada canlıdan kopyalanır; öncesinde bilinmez
-            "max_slots": (st or {}).get("max_slots"), "slot_tl": (st or {}).get("slot_tl")}
+            # alım kuralı aynalamada canlıdan kopyalanır; öncesinde bilinmez
+            "max_slots": _max_slots(st) if st else None,
+            "slot_tl": (st or {}).get("slot_tl"), "min_buy": (st or {}).get("min_buy")}
     if st is None:
         return {**base, "status": "waiting", "message": _next_run(), "start_cash": CAPITAL,
                 "positions": [], "pending": [], "trades": []}

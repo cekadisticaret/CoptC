@@ -8,7 +8,7 @@
   python bist_paper_stop20.py status
 
 İlk "fill" çalışması, canlının 10:15 işi bitmiş ve bekleyen emri kalmamışsa canlı portföyü (nakit, lot,
-ortalama alış, alış tarihi) ve slot ayarını (MAX_POS, SLOT_TL) BİR KEZ kopyalar. O ana kadar sinyal ve işlem üretilmez.
+ortalama alış, alış tarihi) ve alım kuralını (MAX_POS, SLOT_TL, room) BİR KEZ kopyalar. O ana kadar sinyal ve işlem üretilmez.
 
 Canlıdan tek kural farkı: alıştan beri herhangi bir kapanış < 0,80 × (o güne kadarki en yüksek kapanış,
 alış fiyatı dahil) ise ertesi açılışta tamamı satılır. Stopla satılan hisse, kapanışı bir kez SMA100
@@ -30,7 +30,7 @@ LIVE = os.path.join(os.path.dirname(HERE), "bist_trend20")
 STATE = os.path.join(HERE, "state.json")
 HISTORY = os.path.join(HERE, "history.jsonl")
 TZ = ZoneInfo("Europe/Istanbul")
-CAPITAL, STOP, COST = 200_000.0, 0.20, 0.002   # slot sayısı/tutarı: state (aynalamada canlıdan)
+CAPITAL, STOP, COST = 200_000.0, 0.20, 0.002   # alım tutarı/nakit eşiği: state (aynalamada canlıdan)
 
 
 class NotReady(Exception):
@@ -92,6 +92,11 @@ def level(C, O, sym: str, p: dict, stop: float | None) -> dict:
             "hit": str(hit.index[0].date()) if len(hit) else None}
 
 
+def room(rule: dict, cash: float) -> int:
+    """Bu nakitle kaç yeni alım yapılır (canlı job.room ile aynı)."""
+    return max(int((cash + rule["slot_tl"] - rule["min_buy"]) // rule["slot_tl"]), 0)
+
+
 def decide(C, O, target: set, state: dict, stop: float | None = STOP) -> dict:
     sma = C.rolling(100).mean()
     held = state["positions"]
@@ -112,7 +117,9 @@ def decide(C, O, target: set, state: dict, stop: float | None = STOP) -> dict:
             del blocked[s]
     mom = (C / C.shift(126) - 1).iloc[-1]
     cand = sorted(target - set(held), key=lambda s: -float(mom.get(s + ".IS", 0) or 0))
-    free = max(state["max_slots"] - (len(held) - len(sells)), 0)
+    # satışlardan gelecek nakit dahil, parası yeten kadar yeni alım
+    cash = state["cash"] + sum(held[s]["qty"] * round(levels[s]["close"], 2) * (1 - COST) for s in sells if s in levels)
+    free = max(min(state["max_pos"] - (len(held) - len(sells)), room(state, cash)), 0)
     return {"sells": sells, "buys": [s for s in cand if s not in blocked][:free],
             "keep": sorted(set(held) - set(sells)), "blocked": blocked, "levels": levels}
 
@@ -143,10 +150,7 @@ def fill(state: dict, open_price, t: datetime) -> list[str]:
         done.append(f"SAT {s} {x:.2f} x {p['qty']} ({o.get('reason')})")
     for o in [o for o in ready if o["side"] == "AL"]:
         s, x = o["symbol"], px[o["symbol"]]
-        if s in state["positions"]:
-            continue
-        if len(state["positions"]) >= state["max_slots"]:
-            left.append(o)
+        if s in state["positions"] or room(state, state["cash"]) < 1:
             continue
         qty = int(min(state["slot_tl"], state["cash"]) // (x * (1 + COST)))
         if qty <= 0:
@@ -163,20 +167,32 @@ def fill(state: dict, open_price, t: datetime) -> list[str]:
     return done
 
 
-def live_sizing() -> tuple[int, float]:
-    """Canlının en fazla pozisyon sayısı ve hisse başı tutarı (job.py: MAX_POS, SLOT_TL), salt okunur."""
+def live_sizing() -> dict:
+    """Canlının alım kuralı (job.py: MAX_POS, SLOT_TL, room), salt okunur.
+
+    room(nakit)'in ilk 1 döndüğü tutar en az alım nakdidir (min_buy). Kural bu üç sayıyla aynen
+    üretilemiyorsa (canlıda kural biçimi değişmişse) aynalama yapılmaz.
+    """
     try:
         job = _module("job")
-        n, tl = job.MAX_POS, job.SLOT_TL
-        ok = type(n) is int and n > 0 and type(tl) in (int, float) and tl > 0
+        n, tl, live_room = job.MAX_POS, float(job.SLOT_TL), job.room
+        if not (type(n) is int and n > 0 and tl > 0):
+            raise ValueError(f"MAX_POS={n!r} SLOT_TL={tl!r}")
+        lo, hi = 0, round(tl * 100)                 # kuruş
+        while lo < hi:
+            mid = (lo + hi) // 2
+            lo, hi = (lo, mid) if live_room(mid / 100) >= 1 else (mid + 1, hi)
+        rule = {"max_pos": n, "slot_tl": tl, "min_buy": lo / 100}
+        for k in range(0, 1001):                    # 0 – 10 alımlık nakit
+            for cash in (k * tl / 100, k * tl / 100 + rule["min_buy"] - 0.01):
+                if live_room(cash) != room(rule, cash):
+                    raise ValueError(f"room({cash:.2f}) bilinen kurala uymuyor")
     except Exception as e:  # noqa: BLE001
-        raise NotReady(f"canlı slot değerleri okunamadı: {type(e).__name__} {e}") from e
-    if not ok:
-        raise NotReady(f"canlı slot değerleri okunamadı: MAX_POS={n!r} SLOT_TL={tl!r}")
-    return n, float(tl)
+        raise NotReady(f"canlı alım kuralı okunamadı: {type(e).__name__} {e}") from e
+    return rule
 
 
-def mirror(live: dict, O, sizing: tuple[int, float]) -> dict:
+def mirror(live: dict, O, sizing: dict) -> dict:
     if float(live["start_cash"]) != CAPITAL:
         raise NotReady(f"canlı kasa henüz {live['start_cash']:.0f} TL, {CAPITAL:.0f} değil")
     if live["pending"]:
@@ -189,7 +205,7 @@ def mirror(live: dict, O, sizing: tuple[int, float]) -> dict:
     return {"algo": "Trend-20 + %20 takip stopu", "start_cash": CAPITAL, "cash": live["cash"],
             "started": live.get("started"), "mirrored_at": now().isoformat(timespec="seconds"),
             "positions": pos, "pending": [], "trades": list(live["trades"]), "last": dict(live["last"]),
-            "blocked": {}, "max_slots": sizing[0], "slot_tl": sizing[1]}
+            "blocked": {}, **sizing}
 
 
 def equity(s: dict) -> float:
@@ -216,7 +232,7 @@ def first_mirror() -> dict:
         raise NotReady(f"canlının 10:15 işi bugün çalışmamış (son çalışma {ran:%Y-%m-%d %H:%M})")
     state = mirror(live, load_market()[1], live_sizing())
     dump(STATE, state)
-    print(f"AYNALANDI {state['max_slots']} hisse x {state['slot_tl']:.0f} TL nakit {state['cash']} pozisyon {state['positions']}", flush=True)
+    print(f"AYNALANDI alım {state['slot_tl']:.0f} TL, en az nakit {state['min_buy']:.0f} TL; nakit {state['cash']} pozisyon {state['positions']}", flush=True)
     return state
 
 

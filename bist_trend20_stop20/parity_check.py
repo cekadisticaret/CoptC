@@ -1,13 +1,12 @@
 """Stop kapalıyken canlı job.run_signal/run_fill ile gün gün aynı emirleri ve defteri veriyor mu?
-Canlı kodu geçici klasördeki defterle çalıştırır; canlı dosyalara yazmaz.  python parity_check.py [gün] [slot] [tutar]"""
+Canlı kodu geçici klasördeki defterle çalıştırır; canlı dosyalara yazmaz.  python parity_check.py [gün]"""
 import contextlib, io, json, os, sys, tempfile
 from datetime import datetime
 import bist_paper_stop20 as m
 
 n = int(sys.argv[1]) if len(sys.argv) > 1 else 120
 job, core = m._module("job"), m._module("trend20_core")
-if len(sys.argv) > 3:   # yalnız bu süreçteki kopyada
-    job.MAX_POS, job.SLOT_TL = int(sys.argv[2]), float(sys.argv[3])
+rule = m.live_sizing()
 D = core.load(os.path.join(m.LIVE, "data", "prices"))
 C, O = D[0], D[1]
 days, clock = len(C), {}
@@ -28,7 +27,7 @@ with tempfile.TemporaryDirectory() as tmp:
         signals = staticmethod(lambda c, *a: FULL.iloc[:len(c)])
     job.core = Core
     mine = {"cash": m.CAPITAL, "positions": {}, "pending": [], "trades": [], "last": {}, "blocked": {},
-            "max_slots": job.MAX_POS, "slot_tl": job.SLOT_TL}
+            **rule}
     al = sat = bad = 0
     for i in range(days - n, days):
         clock["i"], day = i, C.index[i]
@@ -52,5 +51,5 @@ with tempfile.TemporaryDirectory() as tmp:
         if key(live) != key(mine):
             bad += 1
             if bad < 4: print("FARK", bar, key(live), key(mine))
-print(f"{C.index[-n].date()} → {C.index[-1].date()}: {n} gün, {job.MAX_POS}x{job.SLOT_TL:.0f} TL, AL {al}, SAT {sat}, farklı gün {bad}")
+print(f"{C.index[-n].date()} → {C.index[-1].date()}: {n} gün, {rule}, AL {al}, SAT {sat}, farklı gün {bad}")
 sys.exit(bool(bad))

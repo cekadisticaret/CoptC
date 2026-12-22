@@ -15,7 +15,7 @@ def frame(tail, base=50.0, sym="AAA"):
 
 def state(C=None, n=None, entry=None, sym="AAA", **kw):
     s = {"start_cash": 200000.0, "cash": 100000.0, "positions": {}, "pending": [], "trades": [],
-         "last": {}, "blocked": {}, "max_slots": 10, "slot_tl": 20000.0}
+         "last": {}, "blocked": {}, "max_pos": 20, "slot_tl": 50000.0, "min_buy": 45000.0}
     if n:
         s["positions"][sym] = {"qty": 100, "entry_price": entry, "entry_date": str(C.index[-n].date()),
                                "cost": 100 * entry * 1.002, "ref_open": entry}
@@ -99,29 +99,50 @@ class Reentry(unittest.TestCase):
 class Slots(unittest.TestCase):
     def test_free_slots_go_to_best_momentum(self):
         C = pd.concat([frame([x], sym=s) for s, x in (("AAA", 60), ("BBB", 80), ("CCC", 70))], axis=1)
-        d = m.decide(C, C, {"AAA", "BBB", "CCC"}, state(max_slots=2))
+        d = m.decide(C, C, {"AAA", "BBB", "CCC"}, state(cash=100000.0))
         self.assertEqual(d["buys"], ["BBB", "CCC"])
 
 
-class Sizing(unittest.TestCase):
-    """Slot sayısı ve tutarı state'ten gelir: 10×20.000 ve 4×50.000."""
-    CASES = ((10, 20000.0), (4, 50000.0))
+RULE = {"max_pos": 20, "slot_tl": 50000.0, "min_buy": 45000.0}
+JOB = """MAX_POS = 20
+SLOT_TL = 50_000.0
+def room(cash):
+    return max(int((cash + SLOT_TL * 0.1) // SLOT_TL), 0)
+"""
+
+
+class CashRule(unittest.TestCase):
+    """Alımı nakit sınırlar: hisse başı 50.000, nakit < 45.000 ise yeni alım yok."""
     SYMS = [f"S{i:02d}" for i in range(12)]
 
-    def test_buys_limited_by_state_slots(self):
+    def buys(self, cash, **kw):
         C = pd.concat([frame([60 + i], sym=s) for i, s in enumerate(self.SYMS)], axis=1)
-        for n, tl in self.CASES:
-            with self.subTest(n):
-                d = m.decide(C, C, set(self.SYMS), state(max_slots=n, slot_tl=tl))
-                self.assertEqual(d["buys"], self.SYMS[::-1][:n])
+        return m.decide(C, C, set(self.SYMS), state(cash=cash, **kw))["buys"]
 
-    def test_fill_amount_and_position_cap(self):
-        for n, tl in self.CASES:
-            with self.subTest(n):
-                s = state(cash=250000.0, max_slots=n, slot_tl=tl, pending=[{"side": "AL", "symbol": x} for x in self.SYMS])
-                m.fill(s, lambda x: 10.0, Fill.NOW)
-                self.assertEqual(len(s["positions"]), n)
-                self.assertEqual({p["qty"] for p in s["positions"].values()}, {int(tl // 10.02)})
+    def test_number_of_buys_follows_cash(self):
+        for cash, n in ((200000, 4), (150006.08, 3), (195000, 4), (194999.99, 3), (45000, 1), (44999.99, 0), (0, 0)):
+            with self.subTest(cash):
+                self.assertEqual(self.buys(cash), self.SYMS[::-1][:n])
+
+    def test_scan_limit(self):
+        self.assertEqual(len(self.buys(1e6, max_pos=5)), 5)
+
+    def test_cash_from_todays_stop_sale_funds_a_buy(self):
+        C = pd.concat([frame([100, 79], sym="AAA"), frame([60, 61], sym="BBB")], axis=1)
+        s = state(C, 2, 90, cash=0.0); s["positions"]["AAA"]["qty"] = 700   # 700 x 79 = 55.300
+        d = m.decide(C, opens(C, 90, 2), {"AAA", "BBB"}, s)
+        self.assertEqual((d["sells"], d["buys"]), ({"AAA": "STOP20"}, ["BBB"]))
+
+    def test_fill_stops_when_cash_below_threshold_and_drops_order(self):
+        s = state(cash=150006.08, pending=[{"side": "AL", "symbol": x} for x in self.SYMS[:5]])
+        m.fill(s, lambda x: 10.0, Fill.NOW)
+        self.assertEqual((len(s["positions"]), s["pending"]), (3, []))
+        self.assertEqual({p["qty"] for p in s["positions"].values()}, {4990})
+
+    def test_last_buy_may_be_partial_down_to_45000(self):
+        s = state(cash=46000.0, pending=[{"side": "AL", "symbol": "AAA"}])
+        m.fill(s, lambda x: 10.0, Fill.NOW)
+        self.assertEqual(s["positions"]["AAA"]["qty"], int(46000 // 10.02))
 
 
 class LiveSizing(unittest.TestCase):
@@ -136,12 +157,16 @@ class LiveSizing(unittest.TestCase):
             finally:
                 m.LIVE = old
 
-    def test_reads_both_layouts(self):
-        self.assertEqual(self.read("MAX_POS = 10\nSLOT_TL = 20_000.0\n"), (10, 20000.0))
-        self.assertEqual(self.read("MAX_POS = 4\nSLOT_TL = 50_000.0\n"), (4, 50000.0))
+    def test_reads_amount_limit_and_threshold(self):
+        self.assertEqual(self.read(JOB), RULE)
 
-    def test_unreadable_values_refuse(self):
-        for bad in (None, "MAX_POS = 4\n", "MAX_POS = 0\nSLOT_TL = 50000\n", 'MAX_POS = "4"\nSLOT_TL = 1\n', "MAX_POS ="):
+    def test_follows_changed_values(self):
+        self.assertEqual(self.read(JOB.replace("50_000", "40_000").replace("0.1", "0.2").replace("20\n", "8\n", 1)),
+                         {"max_pos": 8, "slot_tl": 40000.0, "min_buy": 32000.0})
+
+    def test_unreadable_or_unknown_rule_refuses(self):
+        for bad in (None, "MAX_POS =", JOB.replace("SLOT_TL = 50_000.0", ""), JOB.replace("MAX_POS = 20", "MAX_POS = 0"),
+                    JOB.replace("def room", "def oda"), JOB.replace("return max", "return 2 * max")):
             with self.subTest(bad), self.assertRaises(m.NotReady):
                 self.read(bad)
 
@@ -149,11 +174,11 @@ class LiveSizing(unittest.TestCase):
 class Fill(unittest.TestCase):
     NOW = datetime(2026, 1, 5, 10, 25, tzinfo=m.TZ)
 
-    def test_buy_uses_20000_with_cost_and_whole_lots(self):
+    def test_buy_uses_50000_with_cost_and_whole_lots(self):
         s = state(cash=200000.0, pending=[{"side": "AL", "symbol": "AAA"}])
         m.fill(s, lambda x: 15.17, self.NOW)
         p = s["positions"]["AAA"]
-        self.assertEqual(p["qty"], int(20000 // (15.17 * 1.002)))
+        self.assertEqual(p["qty"], int(50000 // (15.17 * 1.002)))
         self.assertAlmostEqual(s["cash"], 200000 - p["qty"] * 15.17 * 1.002, places=2)
 
     def test_twice_same_day_trades_once(self):
@@ -178,31 +203,25 @@ class Fill(unittest.TestCase):
         m.fill(s, lambda x: 10.0, self.NOW)
         self.assertEqual((len(s["pending"]), s["positions"]), (1, {}))
 
-    def test_never_above_ten_positions(self):
-        s = state(cash=200000.0, pending=[{"side": "AL", "symbol": "ZZZ"}])
-        s["positions"] = {f"S{i}": {"qty": 1, "entry_price": 1, "entry_date": "2026-01-02", "cost": 1} for i in range(10)}
-        m.fill(s, lambda x: 10.0, self.NOW)
-        self.assertEqual(len(s["positions"]), 10)
-
 
 class Mirror(unittest.TestCase):
     LIVE = {"start_cash": 200000.0, "cash": 180000.0, "pending": [], "last": {"AAA": 95.0}, "trades": [],
             "positions": {"AAA": {"qty": 200, "entry_price": 90.0, "entry_date": str(DAYS[-2].date()), "cost": 18036.0}}}
 
     def test_copies_position_and_cash(self):
-        C = frame([100, 95]); s = m.mirror(self.LIVE, opens(C, 90, 2), (4, 50000.0))
-        self.assertEqual((s["max_slots"], s["slot_tl"]), (4, 50000.0))
+        C = frame([100, 95]); s = m.mirror(self.LIVE, opens(C, 90, 2), RULE)
+        self.assertEqual({k: s[k] for k in RULE}, RULE)
         self.assertEqual(s["cash"], 180000.0)
         self.assertEqual({k: s["positions"]["AAA"][k] for k in ("qty", "entry_price", "entry_date", "cost")},
                          self.LIVE["positions"]["AAA"])
 
     def test_refuses_old_capital(self):
         with self.assertRaises(m.NotReady):
-            m.mirror({**self.LIVE, "start_cash": 100000.0}, frame([1]), (10, 20000.0))
+            m.mirror({**self.LIVE, "start_cash": 100000.0}, frame([1]), RULE)
 
     def test_refuses_pending_orders(self):
         with self.assertRaises(m.NotReady):
-            m.mirror({**self.LIVE, "pending": [{"side": "AL", "symbol": "AAA"}]}, frame([1]), (10, 20000.0))
+            m.mirror({**self.LIVE, "pending": [{"side": "AL", "symbol": "AAA"}]}, frame([1]), RULE)
 
 
 class AutoMirror(unittest.TestCase):
@@ -217,7 +236,7 @@ class AutoMirror(unittest.TestCase):
                 "positions": {"ENERY": {"qty": 1240, "entry_price": 16.1, "entry_date": "2026-12-21", "cost": 19990.0}},
                 "filled_at": "2026-12-23T10:15:05+03:00", **kw}
 
-    def go(self, live, ran=RAN, t=None, runs=1, sizing=lambda: (10, 20000.0)):
+    def go(self, live, ran=RAN, t=None, runs=1, sizing=lambda: RULE):
         O = pd.DataFrame({"ENERY.IS": [15.0, 15.17, 15.9]}, index=self.DAYS)
         old = (m.STATE, m.live_paper, m.load_market, m.live_job_time, m.now, m.live_sizing)
         with tempfile.TemporaryDirectory() as d:
@@ -251,12 +270,12 @@ class AutoMirror(unittest.TestCase):
         self.assertEqual((codes, s is not None), ([0], True))
 
     def test_sizing_is_copied_from_live(self):
-        for want in ((10, 20000.0), (4, 50000.0)):
+        for want in (RULE, {"max_pos": 8, "slot_tl": 40000.0, "min_buy": 32000.0}):
             _, s, _ = self.go(self.live(), sizing=lambda: want)
-            self.assertEqual((s["max_slots"], s["slot_tl"]), want)
+            self.assertEqual({k: s[k] for k in want}, want)
 
     def test_unreadable_sizing_waits_and_logs(self):
-        def bad(): raise m.NotReady("canlı slot değerleri okunamadı")
+        def bad(): raise m.NotReady("canlı alım kuralı okunamadı")
         codes, s, out = self.go(self.live(), sizing=bad)
         self.assertEqual((codes, s), ([3], None))
         self.assertIn("okunamadı", out)
