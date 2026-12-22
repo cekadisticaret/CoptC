@@ -49,7 +49,7 @@ struct BistTabView: View {
                 await reload(silent: true)
                 while !Task.isCancelled {
                     let warming = mode == .scan && appState.bistFeed?.isWarming == true
-                    let sec: UInt64 = warming ? 8 : 120
+                    let sec: UInt64 = warming ? 8 : (mode == .agent ? 60 : 120)
                     try? await Task.sleep(nanoseconds: sec * 1_000_000_000)
                     if Task.isCancelled { break }
                     await reload(silent: true)

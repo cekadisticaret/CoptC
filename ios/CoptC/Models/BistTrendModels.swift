@@ -18,6 +18,12 @@ struct BistPaperFeed: Decodable {
     let markedAt: String?
     let filledAt: String?
     let signals: BistTrendSignals?
+    /// Yalnız açık pozisyonların kâr/zararı (toplam K/Z'den ayrı).
+    let openPnlTl: Double?
+    let openPnlPct: Double?
+    let positionsValue: Double?
+    let sessionOpen: Bool?
+    let priceDelayMin: Int?
 
     enum CodingKeys: String, CodingKey {
         case ok, error, started, cash, equity, pnl, positions, pending, trades, closed, signals
@@ -26,6 +32,11 @@ struct BistPaperFeed: Decodable {
         case winRate = "win_rate"
         case markedAt = "marked_at"
         case filledAt = "filled_at"
+        case openPnlTl = "open_pnl_tl"
+        case openPnlPct = "open_pnl_pct"
+        case positionsValue = "positions_value"
+        case sessionOpen = "session_open"
+        case priceDelayMin = "price_delay_min"
     }
 }
 
@@ -70,11 +81,22 @@ struct BistPaperPosition: Decodable, Identifiable {
     let value: Double?
     let pnl: Double?
     let pnlPct: Double?
+    let cost: Double?
+    let lastPrice: Double?
+    let lastPriceTime: String?
+    let pnlTl: Double?
+    /// true: seans fiyatı (gecikmeli) · false: son kayıtlı kapanış
+    let live: Bool?
 
     var id: String { symbol }
+    var price: Double? { lastPrice ?? last }
+    var profit: Double? { pnlTl ?? pnl }
 
     enum CodingKeys: String, CodingKey {
-        case symbol, qty, last, value, pnl
+        case symbol, qty, last, value, pnl, cost, live
+        case lastPrice = "last_price"
+        case lastPriceTime = "last_price_time"
+        case pnlTl = "pnl_tl"
         case entryDate = "entry_date"
         case entryPrice = "entry_price"
         case pnlPct = "pnl_pct"
