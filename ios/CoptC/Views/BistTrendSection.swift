@@ -28,6 +28,7 @@ struct BistTrendSection: View {
             if let feed {
                 heroCard(feed)
                 positionsSection(feed)
+                waitingSection(feed)
                 if let afterPositions { afterPositions }
                 HStack(alignment: .top, spacing: 12) {
                     signalTile(title: "AL", count: sig?.al?.count ?? 0, rows: sig?.al ?? [], lime: true)
@@ -326,7 +327,7 @@ struct BistTrendSection: View {
                         Text(p.symbol)
                             .font(.system(size: 20, weight: .bold, design: .rounded))
                             .foregroundStyle(DS.ink)
-                        Text("\(p.qty ?? 0) lot · değer \(DS.num(p.value)) TL")
+                        Text("\(DS.num(Double(p.qty ?? 0), digits: 0)) lot · değer \(DS.num(p.value)) TL")
                             .font(.system(size: 12))
                             .foregroundStyle(DS.mut)
                     }
@@ -387,6 +388,45 @@ struct BistTrendSection: View {
         guard let iso, iso.count >= 10 else { return "—" }
         let day = iso.prefix(10).split(separator: "-").reversed().joined(separator: ".")
         return iso.count >= 16 ? day + " " + String(iso.dropFirst(11).prefix(5)) : day
+    }
+
+    /// AL sinyali veren ama nakit yetmediği için alınamayan hisseler.
+    @ViewBuilder
+    private func waitingSection(_ f: BistPaperFeed) -> some View {
+        let rows = f.bekleyen ?? []
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionLabel(text: "Bütçe bekleyen hisseler", trailing: "\(rows.count)")
+                RowCard {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.orange)
+                        Text("Alınacak hisse hazır ama nakit yetmiyor: \(DS.num(f.cash, digits: 0)) TL var, hisse başı \(DS.num(f.slotTl, digits: 0)) TL gerekiyor. Bir hisse satılınca sıradaki alınır.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(DS.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                ForEach(rows) { r in
+                    RowCard {
+                        HStack(spacing: 12) {
+                            SymbolAvatar(text: r.symbol, size: 38, tint: Color.orange)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("\(r.rank ?? 0). \(r.symbol)")
+                                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(DS.ink)
+                                Text("Sinyal \(shortDate(r.since)) · 6 ay \(DS.pct(r.mom6m, digits: 1))")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(DS.mut)
+                            }
+                            Spacer()
+                            Text("\(DS.num(r.close)) TL")
+                                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                                .foregroundStyle(DS.ink)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private func pendingSection(_ rows: [BistPaperOrder]) -> some View {

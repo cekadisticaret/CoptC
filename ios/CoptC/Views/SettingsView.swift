@@ -67,7 +67,7 @@ struct SettingsView: View {
                     RowCard {
                         VStack(spacing: 12) {
                             pushToggle(icon: "chart.bar.fill", title: "Trend-20 işlemleri",
-                                       detail: "Yeni AL/SAT sinyali ve kağıtta alım/satım", isOn: $push.trendOn)
+                                       detail: "Yeni AL/SAT sinyali, kağıtta alım/satım ve bütçe uyarısı", isOn: $push.trendOn)
                             Divider().overlay(DS.line)
                             pushToggle(icon: "arrow.up.right", title: "Yükselecek'e yeni hisse",
                                        detail: "Seans içinde listeye giren hisseler", isOn: $push.upOn)

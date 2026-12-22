@@ -38,6 +38,7 @@ PAPER = os.path.join(HERE, "paper.json")
 START_CASH = 200_000.0
 SLOT_TL = 50_000.0  # hisse başına alım tutarı (komisyon dahil)
 COST = 0.002  # tek yön %0,2 (trend20_core.COST ile aynı)
+RULES = "Giriş: kapanış>SMA100, SMA50>SMA200, XU100>SMA100 · Çıkış: kapanış<SMA100 · hisse başı 50.000 TL"
 UA = {"User-Agent": "Mozilla/5.0"}
 
 
@@ -131,6 +132,13 @@ def run_signal() -> None:
                 "sma100": round(float(sma.get(c)), 2) if c in sma and not math.isnan(sma.get(c)) else None,
                 "mom6m": round(float(mom.get(c)) * 100, 1) if c in mom and not math.isnan(mom.get(c)) else None}
 
+    # Nakit yetmediği için alınamayan adaylar (sıra: aday sıralaması). Yalnız kayıt/uyarı:
+    # her akşam yeniden hesaplanır, nakit açılınca sıradaki yukarıdaki "buys"a kendiliğinden girer.
+    before = {r["symbol"]: r for r in _load(SIGNALS, {}).get("bekleyen") or []}
+    waiting = [{**row(s), "rank": i + 1, "since": before.get(s, {}).get("since") or bar.isoformat()}
+               for i, s in enumerate(buys_all[len(buys):])]
+    new_waiting = [r["symbol"] for r in waiting if r["symbol"] not in before]
+
     sig = {
         "ok": True, "algo": "Trend-20", "bar_date": bar.isoformat(),
         "generated_at": now().isoformat(timespec="seconds"),
@@ -138,7 +146,8 @@ def run_signal() -> None:
         "xu100_on": bool(xu.iloc[-1] > xu_sma),
         "al": [row(s) for s in buys], "sat": [row(s) for s in sells], "tut": [row(s) for s in keep],
         "slots": f"{len(keep) + len(buys)}/{len(keep) + room(cash_next)}",
-        "rules": "Giriş: kapanış>SMA100, SMA50>SMA200, XU100>SMA100 · Çıkış: kapanış<SMA100 · hisse başı 50.000 TL",
+        "rules": RULES,
+        "bekleyen": waiting,
     }
     _dump(SIGNALS, sig)
 
@@ -158,6 +167,9 @@ def run_signal() -> None:
         if sells:
             parts.append("SAT: " + ", ".join(sells))
         _notify("Trend-20 yeni sinyal", " · ".join(parts) + " — yarın 10:15 açılışta kağıtta işlenecek")
+    if new_waiting:
+        _notify("Trend-20: bütçe yetmiyor",
+                f"{', '.join(new_waiting[:8])} için AL sinyali var, nakit yetersiz, bekliyor")
 
 
 def today_open(symbol: str):
@@ -240,6 +252,8 @@ def run_fill() -> None:
 def summary() -> dict:
     """API için: portföy + son sinyal."""
     paper, sig = load_paper(), _load(SIGNALS, {"ok": False, "error": "henüz sinyal üretilmedi"})
+    if sig.get("ok"):
+        sig["rules"] = RULES
     pos = []
     for s, p in sorted(paper["positions"].items()):
         last = paper["last"].get(s, p["entry_price"])
@@ -255,7 +269,7 @@ def summary() -> dict:
         "cash": round(paper["cash"], 2), "equity": round(equity, 2),
         "pnl": round(equity - paper["start_cash"], 2),
         "pnl_pct": round((equity / paper["start_cash"] - 1) * 100, 2),
-        "positions": pos, "pending": paper["pending"],
+        "positions": pos, "pending": paper["pending"], "bekleyen": sig.get("bekleyen") or [],
         "trades": list(reversed(tr[-100:])),
         "closed": len(tr), "win_rate": round(wins / len(tr) * 100, 1) if tr else None,
         "marked_at": paper.get("marked_at"), "filled_at": paper.get("filled_at"),

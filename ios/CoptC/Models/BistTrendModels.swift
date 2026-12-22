@@ -23,6 +23,9 @@ struct BistPaperFeed: Decodable {
     var openPnlPct: Double?
     var positionsValue: Double?
     let maxSlots: Int?
+    let slotTl: Double?
+    /// Nakit yetmediği için alınamayan AL sinyalleri (sıralı).
+    let bekleyen: [BistWaitingRow]?
     let sessionOpen: Bool?
     let priceDelayMin: Int?
     /// Yalnız bist-paper-stop20: "waiting" (henüz başlamadı) · "active"
@@ -40,6 +43,8 @@ struct BistPaperFeed: Decodable {
         case openPnlTl = "open_pnl_tl"
         case openPnlPct = "open_pnl_pct"
         case positionsValue = "positions_value"
+        case bekleyen
+        case slotTl = "slot_tl"
         case maxSlots = "max_slots"
         case sessionOpen = "session_open"
         case priceDelayMin = "price_delay_min"
@@ -74,6 +79,16 @@ struct BistTrendRow: Decodable, Identifiable {
     let close: Double?
     let sma100: Double?
     let mom6m: Double?
+
+    var id: String { symbol }
+}
+
+struct BistWaitingRow: Decodable, Identifiable {
+    let symbol: String
+    let close: Double?
+    let mom6m: Double?
+    let rank: Int?
+    let since: String?
 
     var id: String { symbol }
 }
