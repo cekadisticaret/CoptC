@@ -29,16 +29,21 @@ class _LazyCore:
 
 
 core = _LazyCore()
-MAX_POS = 10  # en fazla açık pozisyon (kasa 200.000 / hisse başı 20.000)
+MAX_POS = 20  # tarama üst sınırı (trend20_core.K); fiilen alımı nakit sınırlar
 
 TZ = ZoneInfo("Europe/Istanbul")
 PRICES = os.path.join(HERE, "data", "prices")
 SIGNALS = os.path.join(HERE, "signals.json")
 PAPER = os.path.join(HERE, "paper.json")
 START_CASH = 200_000.0
-SLOT_TL = 20_000.0  # hisse başına alım tutarı (komisyon dahil)
+SLOT_TL = 50_000.0  # hisse başına alım tutarı (komisyon dahil)
 COST = 0.002  # tek yön %0,2 (trend20_core.COST ile aynı)
 UA = {"User-Agent": "Mozilla/5.0"}
+
+
+def room(cash: float) -> int:
+    """Bu nakitle kaç yeni alım yapılır; son alım en az %90 dolu olmalı (45.000 TL), kırıntı alım yok."""
+    return max(int((cash + SLOT_TL * 0.1) // SLOT_TL), 0)
 
 
 def _notify(title: str, body: str) -> None:
@@ -113,7 +118,9 @@ def run_signal() -> None:
     held = set(paper["positions"])
     tgt = {sym(c) for c in C.columns[target]}
     sells = sorted(held - tgt)
-    free = MAX_POS - (len(held) - len(sells))
+    # satışlardan gelecek nakit dahil, parası yeten kadar yeni alım
+    cash_next = paper["cash"] + sum(paper["positions"][s]["qty"] * close.get(s, 0) * (1 - COST) for s in sells)
+    free = min(MAX_POS - (len(held) - len(sells)), room(cash_next))
     buys_all = sorted(tgt - held, key=lambda s: -float(mom.get(s + ".IS", 0) or 0))
     buys = buys_all[:max(free, 0)]
     keep = sorted(held & tgt)
@@ -130,8 +137,8 @@ def run_signal() -> None:
         "xu100": round(float(xu.iloc[-1]), 2), "xu100_sma100": round(xu_sma, 2),
         "xu100_on": bool(xu.iloc[-1] > xu_sma),
         "al": [row(s) for s in buys], "sat": [row(s) for s in sells], "tut": [row(s) for s in keep],
-        "slots": f"{len(keep) + len(buys)}/{MAX_POS}",
-        "rules": "Giriş: kapanış>SMA100, SMA50>SMA200, XU100>SMA100 · Çıkış: kapanış<SMA100 · en fazla 10 hisse, hisse başı 20.000 TL",
+        "slots": f"{len(keep) + len(buys)}/{len(keep) + room(cash_next)}",
+        "rules": "Giriş: kapanış>SMA100, SMA50>SMA200, XU100>SMA100 · Çıkış: kapanış<SMA100 · hisse başı 50.000 TL",
     }
     _dump(SIGNALS, sig)
 
@@ -201,6 +208,8 @@ def run_fill() -> None:
         old = paper["positions"].get(o["symbol"]) if o.get("topup") else None
         if o.get("topup") and not old:
             continue
+        if not old and room(paper["cash"]) < 1:
+            continue
         alloc = min(SLOT_TL - (old["cost"] if old else 0), paper["cash"])
         qty = int(alloc // (px * (1 + COST)))
         if qty <= 0:
@@ -242,7 +251,7 @@ def summary() -> dict:
     tr = paper["trades"]
     wins = sum(1 for t in tr if t["pnl"] > 0)
     return {
-        "ok": True, "max_slots": MAX_POS, "slot_tl": SLOT_TL, "start_cash": paper["start_cash"], "started": paper.get("started"),
+        "ok": True, "max_slots": min(len(pos) + room(paper["cash"]), MAX_POS), "slot_tl": SLOT_TL, "start_cash": paper["start_cash"], "started": paper.get("started"),
         "cash": round(paper["cash"], 2), "equity": round(equity, 2),
         "pnl": round(equity - paper["start_cash"], 2),
         "pnl_pct": round((equity / paper["start_cash"] - 1) * 100, 2),
