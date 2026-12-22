@@ -15,7 +15,7 @@ LIVE = os.path.join(os.path.dirname(HERE), "bist_trend20")
 STATE = os.path.join(HERE, "state.json")
 PRICES = os.path.join(LIVE, "data", "prices")
 TZ = ZoneInfo("Europe/Istanbul")
-SLOTS, SLOT_TL, STOP, CAPITAL = 10, 20_000.0, 0.20, 200_000.0   # bist_paper_stop20.py ile aynı
+STOP, CAPITAL = 0.20, 200_000.0   # bist_paper_stop20.py ile aynı
 NAME = "Trend-20 + %20 stop"
 
 
@@ -108,7 +108,9 @@ def _next_run() -> str:
 
 def summary() -> dict:
     st = _state()
-    base = {"ok": True, "algo": NAME, "max_slots": SLOTS, "slot_tl": SLOT_TL, "stop_pct": STOP * 100}
+    base = {"ok": True, "algo": NAME, "stop_pct": STOP * 100,
+            # slot ayarı aynalamada canlıdan kopyalanır; öncesinde bilinmez
+            "max_slots": (st or {}).get("max_slots"), "slot_tl": (st or {}).get("slot_tl")}
     if st is None:
         return {**base, "status": "waiting", "message": _next_run(), "start_cash": CAPITAL,
                 "positions": [], "pending": [], "trades": []}
