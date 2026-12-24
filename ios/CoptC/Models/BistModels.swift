@@ -145,17 +145,24 @@ struct BistHistoryBundle: Decodable {
 struct BistHistoryBlock: Decodable {
     let ok: Bool?
     let checkHours: Int?
+    /// Sonucu belli bütün kayıtların ortalaması ve kazanan oranı (sunucu hesaplar).
+    let done: Int?
+    let avgPct: Double?
+    let winPct: Int?
     let rows: [BistHistRow]
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         ok = try c.decodeIfPresent(Bool.self, forKey: .ok)
         checkHours = JSONFlex.int(c, .checkHours) ?? JSONFlex.int(c, .check_hours)
+        done = JSONFlex.int(c, .done)
+        avgPct = JSONFlex.num(c, .avg_pct)
+        winPct = JSONFlex.int(c, .win_pct)
         rows = (try? c.decode([BistHistRow].self, forKey: .rows)) ?? []
     }
 
     private enum CodingKeys: String, CodingKey {
-        case ok, rows
+        case ok, rows, done, avg_pct, win_pct
         case checkHours, check_hours
     }
 

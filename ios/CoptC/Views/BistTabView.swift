@@ -108,9 +108,9 @@ struct BistTabView: View {
             }
         }
         if appState.bistSide == .up {
-            historySection("Geçmiş · 3 saat", rows: feed?.history?.h3?.rows ?? [])
-            historySection("Geçmiş · 5 saat", rows: feed?.history?.h5?.rows ?? [])
-            historySection("Geçmiş · 10 saat", rows: feed?.history?.h10?.rows ?? [])
+            BistHistorySection(hours: 3, block: feed?.history?.h3)
+            BistHistorySection(hours: 5, block: feed?.history?.h5)
+            BistHistorySection(hours: 10, block: feed?.history?.h10)
         }
     }
 
@@ -173,10 +173,19 @@ struct BistTabView: View {
         default: return "Bu saatte yükselme sinyali yok — Yakın sekmesine bak"
         }
     }
+}
 
-    private func historySection(_ title: String, rows: [BistHistRow]) -> some View {
+/// Bütün kayıtlar, en yeni üstte; başta gerçek ortalama.
+struct BistHistorySection: View {
+    let hours: Int
+    let block: BistHistoryBlock?
+    @State private var showAll = false
+
+    private var rows: [BistHistRow] { block?.rows ?? [] }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(text: title, trailing: rows.isEmpty ? nil : "\(rows.count) kayıt")
+            SectionLabel(text: "Geçmiş · \(hours) saat", trailing: rows.isEmpty ? nil : "\(rows.count) kayıt")
             if rows.isEmpty {
                 RowCard {
                     Text("Henüz kayıtlı AL sinyali yok")
@@ -184,12 +193,40 @@ struct BistTabView: View {
                         .foregroundStyle(DS.mut)
                 }
             } else {
-                ForEach(Array(rows.prefix(12))) { row in
-                    BistHistCard(row: row, hoursLabel: title.contains("3") ? "3s" : title.contains("5") ? "5s" : "10s")
+                if let avg = block?.avgPct, let n = block?.done, n > 0 {
+                    summary(avg: avg, n: n)
+                }
+                ForEach(showAll ? rows : Array(rows.prefix(12))) { row in
+                    BistHistCard(row: row, hoursLabel: "\(hours)s")
+                }
+                if rows.count > 12 {
+                    Button(showAll ? "Daha az göster" : "Tümünü göster (\(rows.count))") { showAll.toggle() }
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .foregroundStyle(DS.lime)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
             }
         }
         .padding(.top, 6)
+    }
+
+    private func summary(avg: Double, n: Int) -> some View {
+        RowCard {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Ortalama sonuç")
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .foregroundStyle(DS.ink)
+                    Text("Sonucu belli \(n) kayıt\(block?.winPct.map { " · kazanan %\($0)" } ?? "") · komisyon hariç")
+                        .font(.system(size: 11))
+                        .foregroundStyle(DS.mut)
+                }
+                Spacer(minLength: 4)
+                Text("\(avg >= 0 ? "+" : "")\(String(format: "%.2f", avg))%")
+                    .font(.system(size: 17, weight: .bold, design: .rounded))
+                    .foregroundStyle(DS.pnl(avg))
+            }
+        }
     }
 }
 
