@@ -107,11 +107,6 @@ struct BistTabView: View {
                 BistCard(row: row, rank: idx + 1)
             }
         }
-        if appState.bistSide == .up {
-            BistHistorySection(hours: 3, block: feed?.history?.h3)
-            BistHistorySection(hours: 5, block: feed?.history?.h5)
-            BistHistorySection(hours: 10, block: feed?.history?.h10)
-        }
     }
 
     /// Üst özet: sinyal sayısı + 1 saatlik değişim çubukları.
@@ -165,67 +160,12 @@ struct BistTabView: View {
             return feed?.subtitle ?? "BIST 100 taranıyor — birkaç saniye içinde yenilenecek"
         }
         if feed?.session == false {
-            return "Seans kapalı — BIST 09:50'de açılır. Geçmiş sinyaller altta."
+            return "Seans kapalı — BIST 09:50'de açılır."
         }
         switch appState.bistSide {
         case .wait: return "Yakın aday yok"
         case .down: return "Bu saatte düşüş sinyali yok"
         default: return "Bu saatte yükselme sinyali yok — Yakın sekmesine bak"
-        }
-    }
-}
-
-/// Bütün kayıtlar, en yeni üstte; başta gerçek ortalama.
-struct BistHistorySection: View {
-    let hours: Int
-    let block: BistHistoryBlock?
-    @State private var showAll = false
-
-    private var rows: [BistHistRow] { block?.rows ?? [] }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(text: "Geçmiş · \(hours) saat", trailing: rows.isEmpty ? nil : "\(rows.count) kayıt")
-            if rows.isEmpty {
-                RowCard {
-                    Text("Henüz kayıtlı AL sinyali yok")
-                        .font(.footnote)
-                        .foregroundStyle(DS.mut)
-                }
-            } else {
-                if let avg = block?.avgPct, let n = block?.done, n > 0 {
-                    summary(avg: avg, n: n)
-                }
-                ForEach(showAll ? rows : Array(rows.prefix(12))) { row in
-                    BistHistCard(row: row, hoursLabel: "\(hours)s")
-                }
-                if rows.count > 12 {
-                    Button(showAll ? "Daha az göster" : "Tümünü göster (\(rows.count))") { showAll.toggle() }
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .foregroundStyle(DS.lime)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-            }
-        }
-        .padding(.top, 6)
-    }
-
-    private func summary(avg: Double, n: Int) -> some View {
-        RowCard {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Ortalama sonuç")
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
-                        .foregroundStyle(DS.ink)
-                    Text("Sonucu belli \(n) kayıt\(block?.winPct.map { " · kazanan %\($0)" } ?? "") · komisyon hariç")
-                        .font(.system(size: 11))
-                        .foregroundStyle(DS.mut)
-                }
-                Spacer(minLength: 4)
-                Text("\(avg >= 0 ? "+" : "")\(String(format: "%.2f", avg))%")
-                    .font(.system(size: 17, weight: .bold, design: .rounded))
-                    .foregroundStyle(DS.pnl(avg))
-            }
         }
     }
 }
@@ -308,57 +248,5 @@ struct BistCard: View {
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black.opacity(0.35)))
-    }
-}
-
-struct BistHistCard: View {
-    let row: BistHistRow
-    let hoursLabel: String
-
-    var body: some View {
-        RowCard {
-            HStack(spacing: 12) {
-                SymbolAvatar(text: row.symbol, size: 40, tint: row.isDone ? DS.pnl(row.pnlPct) : DS.mut)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(row.symbol)
-                            .font(.system(size: 15, weight: .semibold, design: .rounded))
-                            .foregroundStyle(DS.ink)
-                        SignalPill(text: (row.signal ?? "AL").uppercased(), color: DS.lime)
-                        Text("\(row.quality ?? 0)/100")
-                            .font(.system(size: 10))
-                            .foregroundStyle(DS.mut)
-                    }
-                    Text("Sinyal \(row.signalTr ?? "—") · \(px(row.signalPrice)) TL")
-                        .font(.system(size: 11))
-                        .foregroundStyle(DS.mut)
-                    Text("\(row.isDone ? "\(hoursLabel) sonra" : "Kontrol") · \(row.dueTr ?? row.checkTr ?? "—") · \(px(row.checkPrice)) TL\(crossNote)")
-                        .font(.system(size: 11))
-                        .foregroundStyle(DS.mut)
-                        .lineLimit(2)
-                }
-                Spacer(minLength: 4)
-                Text(pnlText)
-                    .font(.system(size: 15, weight: .bold, design: .rounded))
-                    .foregroundStyle(row.isDone ? DS.pnl(row.pnlPct) : Color.orange)
-            }
-        }
-    }
-
-    private var pnlText: String {
-        if row.status == "skipped" { return "veri yok" }
-        if !row.isDone { return "bekliyor" }
-        let p = row.pnlPct ?? 0
-        return String(format: "%@%.2f%%", p >= 0 ? "+" : "", p)
-    }
-
-    private var crossNote: String {
-        guard row.crossDay == true, let tot = row.pnlTotalPct else { return "" }
-        return " · kontrol günü · toplam \(tot >= 0 ? "+" : "")\(String(format: "%.2f", tot))%"
-    }
-
-    private func px(_ v: Double?) -> String {
-        guard let v else { return "—" }
-        return String(format: "%.2f", v)
     }
 }
