@@ -6,16 +6,11 @@ final class AppState: ObservableObject {
     @Published var coptcBaseURL = AppState.storedBaseURL()
     @Published var coptcHome: HomeResponse?
     @Published var cemapiHome: HomeResponse?
-    @Published var coptcSettings: SettingsResponse?
-    @Published var cemapiSettings: SettingsResponse?
     @Published var coptcError: String?
     @Published var cemapiError: String?
     @Published var isLoading = false
     @Published var loadingTab: BookTab?
     @Published var lastRefresh: Date?
-    @Published var mirrorRows: [MirrorBook] = []
-    @Published var mirrorPick: [String] = []
-    @Published var mirrorHint: String?
     @Published var algoFeed: AlgoFeed?
     @Published var algoError: String?
     @Published var algoDetails: [String: AlgoCard] = [:]
@@ -49,7 +44,6 @@ final class AppState: ObservableObject {
     @Published var couponLeague = "all"
     @Published var couponTab: CouponTab = .open
     @Published var isLoadingCoupons = false
-    static let mirrorMax = 3
 
     var algos: [AlgoCard] {
         let rows = algoFeed?.algos ?? []
@@ -62,8 +56,6 @@ final class AppState: ObservableObject {
     var gainers: [GainerRow] { gainerFeed?.rows ?? [] }
 
     var home: HomeResponse? { cemapiHome }
-
-    var settings: SettingsResponse? { coptcSettings }
 
     var errorMessage: String? {
         get { cemapiError }
@@ -94,8 +86,6 @@ final class AppState: ObservableObject {
         KeychainHelper.delete(key: "cemapiPassword")
         coptcHome = nil
         cemapiHome = nil
-        coptcSettings = nil
-        cemapiSettings = nil
         algoFeed = nil
         algoError = nil
         algoDetails = [:]
@@ -169,85 +159,6 @@ final class AppState: ObservableObject {
             await refresh(tab: .cemapi, silent: true)
         } catch {
             errorMessage = error.localizedDescription
-        }
-    }
-
-    func loadSettings() async {
-        do {
-            let s = try await APIClient.shared.settings(baseURL: coptcBaseURL)
-            coptcSettings = s
-        } catch {
-            coptcError = error.localizedDescription
-        }
-        await loadMirrorBooks()
-    }
-
-    func loadMirrorBooks() async {
-        let url = coptcBaseURL
-        do {
-            let res = try await APIClient.shared.mirrorBooks(baseURL: url)
-            mirrorRows = res.books
-            mirrorPick = res.selected
-            if let err = res.error, res.books.isEmpty {
-                mirrorHint = err
-            } else {
-                mirrorHint = nil
-            }
-        } catch {
-            mirrorHint = error.localizedDescription
-        }
-    }
-
-    func toggleMirrorBook(_ book: String) {
-        var cur = mirrorPick
-        if let i = cur.firstIndex(of: book) {
-            if cur.count == 1 {
-                mirrorHint = "En az bir algoritma seçili kalmalı."
-                return
-            }
-            cur.remove(at: i)
-        } else if cur.count >= Self.mirrorMax {
-            mirrorHint = "En fazla \(Self.mirrorMax) algoritma seçebilirsin."
-            return
-        } else {
-            cur.append(book)
-        }
-        mirrorPick = cur
-        mirrorHint = nil
-    }
-
-    func saveMirrorBooks() async -> Bool {
-        guard !mirrorPick.isEmpty else { return false }
-        let url = coptcBaseURL
-        isLoading = true
-        defer { isLoading = false }
-        do {
-            let saved = try await APIClient.shared.selectBooks(baseURL: url, books: mirrorPick)
-            mirrorPick = saved
-            let names = saved.compactMap { id in mirrorRows.first(where: { $0.book == id })?.title ?? id }
-            mirrorHint = "Kaydedildi — \(names.joined(separator: " + "))"
-            coptcError = nil
-            return true
-        } catch {
-            mirrorHint = error.localizedDescription
-            errorMessage = error.localizedDescription
-            return false
-        }
-    }
-
-    func saveAmounts(low: Double, mid: Double, high: Double, minProfitPct: Double? = nil) async -> Bool {
-        isLoading = true
-        defer { isLoading = false }
-        do {
-            let s = try await APIClient.shared.saveAmounts(
-                baseURL: coptcBaseURL, low: low, mid: mid, high: high, minProfitPct: minProfitPct
-            )
-            coptcSettings = s
-            coptcError = nil
-            return true
-        } catch {
-            errorMessage = error.localizedDescription
-            return false
         }
     }
 

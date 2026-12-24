@@ -153,46 +153,6 @@ final class APIClient {
         try decode(try await request(baseURL, path: "/api/mobile/live", method: "POST", body: ["on": on]))
     }
 
-    func settings(baseURL: String) async throws -> SettingsResponse {
-        try decode(try await request(baseURL, path: "/api/mobile/settings", method: "GET"))
-    }
-
-    func saveAmounts(
-        baseURL: String,
-        low: Double,
-        mid: Double,
-        high: Double,
-        minProfitPct: Double? = nil
-    ) async throws -> SettingsResponse {
-        var body: [String: Any] = ["low": low, "mid": mid, "high": high]
-        if let minProfitPct = minProfitPct { body["min_profit_pct"] = minProfitPct }
-        let saved: SettingsResponse = try decode(try await request(
-            baseURL,
-            path: "/api/mobile/settings/amounts",
-            method: "POST",
-            body: body
-        ))
-        return saved
-    }
-
-    func mirrorBooks(baseURL: String) async throws -> MirrorBooksResponse {
-        try decode(try await request(baseURL, path: "/api/mirror/books", method: "GET"))
-    }
-
-    func selectBooks(baseURL: String, books: [String]) async throws -> [String] {
-        struct Sel: Decodable { let selected: [String] }
-        let data = try await request(
-            baseURL,
-            path: "/api/mirror/select",
-            method: "POST",
-            body: ["books": books]
-        )
-        if let sel = try? JSONDecoder().decode(Sel.self, from: data) {
-            return sel.selected
-        }
-        return books
-    }
-
     private func decode<T: Decodable>(_ data: Data) throws -> T {
         do { return try JSONDecoder().decode(T.self, from: data) }
         catch { throw APIClientError.decode }

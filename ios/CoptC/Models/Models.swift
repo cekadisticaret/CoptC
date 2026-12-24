@@ -78,82 +78,10 @@ struct TradeHistory: Codable, Identifiable {
     var id: String { "\(symbol)-\(time)-\(pnl)" }
 }
 
-struct SettingsResponse: Codable {
-    let book: String
-    let amounts: Amounts
-    let min: Double
-    let max: Double
-    let labels: AmountLabels
-    let minProfitPct: Double?
-    let minProfitMaxToken: Double?
-
-    enum CodingKeys: String, CodingKey {
-        case book, amounts, min, max, labels
-        case minProfitPct = "min_profit_pct"
-        case minProfitMaxToken = "min_profit_max_token"
-    }
-}
-
-struct Amounts: Codable {
-    var low: Double
-    var mid: Double
-    var high: Double
-}
-
-struct AmountLabels: Codable {
-    let low: String
-    let mid: String
-    let high: String
-}
-
 struct LiveResponse: Codable {
     let live: LiveState
 }
 
 struct APIErrorResponse: Codable {
     let error: String?
-}
-
-struct MirrorBooksResponse: Decodable {
-    let books: [MirrorBook]
-    let selected: [String]
-    let error: String?
-}
-
-struct MirrorBook: Decodable, Identifiable {
-    var id: String { book }
-    let book: String
-    let label: String?
-    let short: String?
-    let open: Int?
-    let balance: Double?
-    let pnl: Double?
-    let wr: Double?
-    let trades: Int?
-
-    var title: String { short ?? label ?? book }
-
-    var wrText: String {
-        guard let wr = wr else { return "—" }
-        return String(format: "WR %%%.1f", wr)
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case book, label, short, balance, pnl, wr, trades
-        case openCount = "open"
-    }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        book = try c.decode(String.self, forKey: .book)
-        label = try c.decodeIfPresent(String.self, forKey: .label)
-        short = try c.decodeIfPresent(String.self, forKey: .short)
-        open = JSONFlex.int(c, .openCount)
-        balance = JSONFlex.num(c, .balance)
-        pnl = JSONFlex.num(c, .pnl)
-        wr = JSONFlex.num(c, .wr)
-        trades = JSONFlex.int(c, .trades)
-    }
-
-
 }
