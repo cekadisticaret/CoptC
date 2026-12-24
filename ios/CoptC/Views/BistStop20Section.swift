@@ -67,7 +67,7 @@ struct BistStop20Card: View {
                         Text("Trend-20 + %20 stop")
                             .font(.system(size: 17, weight: .bold, design: .rounded))
                             .foregroundStyle(DS.ink)
-                        Text("İkinci kağıt portföy · zirve kapanıştan %20 düşünce satar")
+                        Text("İkinci kağıt portföy · zirve kapanıştan %20 düşünce satar. Hisse alışın %15 üstünde kapanınca satış seviyesi en az alış fiyatına (komisyon dahil) çıkar.")
                             .font(.system(size: 11))
                             .foregroundStyle(DS.mut)
                             .fixedSize(horizontal: false, vertical: true)
@@ -135,12 +135,20 @@ struct BistStop20Card: View {
             row("Alış", "\(DS.num(p.entryPrice)) TL", DS.ink)
             row(p.live == true ? "Güncel" : "Son kayıtlı", "\(DS.num(p.price)) TL", DS.ink)
             row("Zirve kapanış", "\(DS.num(p.peakClose)) TL", DS.ink)
-            row("%20 stop", "\(DS.num(p.stopLevel)) TL", Color.orange)
+            row("Satış seviyesi", "\(DS.num(p.stopLevel)) TL", Color.orange)
+            if let protection = protection(p) { row("Alış koruması", protection, DS.ink) }
             row("SMA100", "\(DS.num(p.sma100)) TL", DS.ink)
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.35)))
         .accessibilityElement(children: .combine)
+    }
+
+    private func protection(_ p: BistPaperPosition) -> String? {
+        if p.breakevenArmed == true {
+            return p.breakevenLevel.map { "açık · en az \(DS.num($0)) TL" } ?? "açık"
+        }
+        return p.breakevenArmsAt.map { "\(DS.num($0)) TL kapanışta açılır" }
     }
 
     private func row(_ k: String, _ v: String, _ color: Color) -> some View {

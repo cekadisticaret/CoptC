@@ -97,6 +97,10 @@ struct BistPaperPosition: Decodable, Identifiable {
     let peakClose: Double?
     let stopLevel: Double?
     let sma100: Double?
+    /// Alış koruması: kapanış `breakevenArmsAt`e ulaşınca satış seviyesi en az `breakevenLevel` olur
+    let breakevenArmed: Bool?
+    let breakevenArmsAt: Double?
+    let breakevenLevel: Double?
 
     var id: String { symbol }
     var price: Double? { lastPrice ?? last }
@@ -106,6 +110,9 @@ struct BistPaperPosition: Decodable, Identifiable {
         case symbol, qty, last, value, pnl, cost, live, sma100
         case peakClose = "peak_close"
         case stopLevel = "stop_level"
+        case breakevenArmed = "breakeven_armed"
+        case breakevenArmsAt = "breakeven_arms_at"
+        case breakevenLevel = "breakeven_level"
         case lastPrice = "last_price"
         case lastPriceTime = "last_price_time"
         case pnlTl = "pnl_tl"
