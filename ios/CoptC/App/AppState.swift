@@ -31,6 +31,8 @@ final class AppState: ObservableObject {
     @Published var bistStop20Error: String?
     @Published var cryptoAgent: CryptoAgentFeed?
     @Published var cryptoAgentError: String?
+    @Published var karne: KarneFeed?
+    @Published var karneError: String?
     @Published var cryptoGainerFeed: CryptoGainerFeed?
     @Published var cryptoGainerError: String?
     @Published var cryptoGainerSide: CryptoGainerSide = .up
@@ -353,6 +355,24 @@ final class AppState: ObservableObject {
         } catch {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
             if !silent || cryptoAgent == nil { cryptoAgentError = error.localizedDescription }
+        }
+    }
+
+    func refreshKarne(silent: Bool = false) async {
+        if !silent { isLoading = true }
+        defer { if !silent { isLoading = false } }
+        let url = coptcBaseURL
+        do {
+            let feed = try await Task { try await APIClient.shared.karne(baseURL: url) }.value
+            if feed.ok == false {
+                karneError = feed.error ?? "Veri alınamadı"
+            } else {
+                karne = feed
+                karneError = nil
+            }
+        } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
+            if !silent || karne == nil { karneError = error.localizedDescription }
         }
     }
 

@@ -16,6 +16,9 @@ struct MainTabView: View {
             CryptoAgentView()
                 .tabItem { Label("Kripto Ajan", systemImage: "sparkles") }
                 .tag(1)
+            KarneView()
+                .tabItem { Label("Karne", systemImage: "chart.bar.fill") }
+                .tag(4)
             CryptoGainersTabView()
                 .tabItem { Label("Kripto", systemImage: "bitcoinsign.circle.fill") }
                 .tag(2)
