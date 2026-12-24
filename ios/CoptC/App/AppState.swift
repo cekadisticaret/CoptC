@@ -25,9 +25,6 @@ final class AppState: ObservableObject {
     @Published var cemAnalizError: String?
     @Published var polyAlgoFeed: PolyAlgoFeed?
     @Published var polyAlgoError: String?
-    @Published var bistFeed: BistFeed?
-    @Published var bistError: String?
-    @Published var bistSide: BistSide = .up
     @Published var bistPaper: BistPaperFeed?
     @Published var bistPaperError: String?
     @Published var bistStop20: BistPaperFeed?
@@ -69,7 +66,6 @@ final class AppState: ObservableObject {
     func bootstrap() async {
         selectedTab = .cemapi
         startAutoRefresh()
-        await refreshBist(silent: true)
         await refreshCryptoGainers(silent: true)
         await refreshAlgoPage(silent: true)
         await refreshLive(silent: true)
@@ -99,8 +95,6 @@ final class AppState: ObservableObject {
         cemAnalizError = nil
         polyAlgoFeed = nil
         polyAlgoError = nil
-        bistFeed = nil
-        bistError = nil
         cryptoGainerFeed = nil
         cryptoGainerError = nil
         couponFeed = nil
@@ -177,7 +171,6 @@ final class AppState: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 20_000_000_000)
                 if Task.isCancelled { break }
-                await refreshBist(silent: true)
                 await refreshCryptoGainers(silent: true)
                 await refreshAlgoPage(silent: true)
                 await refreshLive(silent: true)
@@ -360,28 +353,6 @@ final class AppState: ObservableObject {
         } catch {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
             if !silent || cryptoAgent == nil { cryptoAgentError = error.localizedDescription }
-        }
-    }
-
-    func refreshBist(silent: Bool = false) async {
-        if bistSide == .trend {
-            await refreshBistPaper(silent: silent)
-            return
-        }
-        if !silent { isLoading = true }
-        defer { if !silent { isLoading = false } }
-        do {
-            let feed = try await APIClient.shared.bist(baseURL: coptcBaseURL, side: bistSide.apiSide)
-            bistFeed = feed
-            if feed.ok == false, let err = feed.error, !err.isEmpty {
-                bistError = err
-            } else {
-                bistError = nil
-            }
-        } catch {
-            if !silent || bistFeed == nil {
-                bistError = error.localizedDescription
-            }
         }
     }
 

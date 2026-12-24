@@ -2,7 +2,6 @@ import SwiftUI
 import UIKit
 
 struct MainTabView: View {
-    @EnvironmentObject private var appState: AppState
     @State private var tab = 0
 
     init() {
@@ -11,37 +10,28 @@ struct MainTabView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            BistTabView(mode: .agent)
+            BistTabView()
                 .tabItem { Label("BIST Ajan", systemImage: "cpu") }
                 .tag(0)
-            BistTabView(mode: .scan)
-                .tabItem { Label("BIST", systemImage: "chart.bar.fill") }
-                .tag(1)
             CryptoAgentView()
                 .tabItem { Label("Kripto Ajan", systemImage: "sparkles") }
-                .tag(2)
+                .tag(1)
             CryptoGainersTabView()
                 .tabItem { Label("Kripto", systemImage: "bitcoinsign.circle.fill") }
-                .tag(3)
+                .tag(2)
             SettingsView()
                 .tabItem { Label("Profil", systemImage: "person.fill") }
-                .tag(4)
+                .tag(3)
         }
         .tint(DS.lime)
-        .onReceive(NotificationCenter.default.publisher(for: .coptcOpenBist)) { note in
-            let side = note.object as? String
-            if side == nil || side == "trend" {
-                tab = 0
-            } else {
-                if let s = BistSide(rawValue: side ?? ""), s != .trend { appState.bistSide = s }
-                tab = 1
-            }
+        .onReceive(NotificationCenter.default.publisher(for: .coptcOpenBist)) { _ in
+            tab = 0
         }
         .onReceive(NotificationCenter.default.publisher(for: .coptcOpenCrypto)) { _ in
-            tab = 3
+            tab = 2
         }
         .onReceive(NotificationCenter.default.publisher(for: .coptcOpenAgent)) { _ in
-            tab = 2
+            tab = 1
         }
         .task { await PushManager.shared.requestAndRegister() }
     }

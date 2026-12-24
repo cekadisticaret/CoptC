@@ -84,16 +84,6 @@ final class APIClient {
         try decode(try await request(baseURL, path: "/api/mobile/poly-algos", method: "GET"))
     }
 
-    func bist(baseURL: String, side: String = "up") async throws -> BistFeed {
-        let enc = side.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? side
-        return try decode(try await request(
-            baseURL,
-            path: "/api/mobile/bist?side=\(enc)",
-            method: "GET",
-            timeout: 45
-        ))
-    }
-
     func bistPaper(baseURL: String) async throws -> BistPaperFeed {
         try decode(try await request(baseURL, path: "/api/mobile/bist-paper", method: "GET", timeout: 30))
     }

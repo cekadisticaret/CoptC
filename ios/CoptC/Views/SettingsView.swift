@@ -69,9 +69,6 @@ struct SettingsView: View {
                             pushToggle(icon: "chart.bar.fill", title: "Trend-20 işlemleri",
                                        detail: "Yeni AL/SAT sinyali ve kağıtta alım/satım", isOn: $push.trendOn)
                             Divider().overlay(DS.line)
-                            pushToggle(icon: "arrow.up.right", title: "Yükselecek'e yeni hisse",
-                                       detail: "Seans içinde listeye giren hisseler", isOn: $push.upOn)
-                            Divider().overlay(DS.line)
                             pushToggle(icon: "bitcoinsign", title: "Kripto scalp uyarıları",
                                        detail: "1 dakikalık yeni AL/SAT sinyalleri", isOn: $push.cryptoOn)
                             Divider().overlay(DS.line)
