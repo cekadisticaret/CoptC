@@ -1,11 +1,17 @@
 import SwiftUI
 
 enum CryptoAgentSide: String, CaseIterable, Hashable {
-    case lev, spot
-    var title: String { self == .lev ? "Kaldıraçlı" : "Kaldıraçsız" }
+    case lev, spot, sepet
+    var title: String {
+        switch self {
+        case .lev: return "Kaldıraçlı"
+        case .spot: return "Kaldıraçsız"
+        case .sepet: return "Sepet"
+        }
+    }
 }
 
-/// Kripto Ajan — iki kağıt hesap: Kaldıraç Trend-50 (200 USDT × 10x) ve Kripto Trend (kaldıraçsız).
+/// Kripto Ajan — üç kağıt hesap: Kaldıraç Trend-50 (200 USDT × 10x), Kripto Trend (kaldıraçsız) ve Trend Sepeti (20 coin, iki yönlü).
 struct CryptoAgentView: View {
     @EnvironmentObject private var appState: AppState
     @ObservedObject private var stream = PriceStream.shared
@@ -14,7 +20,17 @@ struct CryptoAgentView: View {
     private var subsKey: String {
         let spot = (appState.cryptoAgent?.spot?.poz ?? []).map(\.coin)
         let lev = appState.cryptoAgent?.kaldirac?.coinList ?? ["BTC", "ETH"]
-        return Array(Set(lev + spot)).sorted().joined(separator: ",")
+        let sepet = (appState.cryptoAgent?.sepet?.poz ?? []).map(\.coin).filter { !$0.hasPrefix("1000") }
+        return Array(Set(lev + spot + sepet)).sorted().joined(separator: ",")
+    }
+
+    private var subtitle: String {
+        let f = appState.cryptoAgent
+        switch side {
+        case .lev: return "\(f?.kaldirac?.algo ?? "Kaldıraçlı") · \((f?.kaldirac?.coinList ?? []).joined(separator: "/")) · 200 USDT × 10x · 03:00"
+        case .spot: return "\(f?.spot?.algo ?? "Kaldıraçsız") · BTC/ETH/SOL hariç · günlük kapanış 03:00"
+        case .sepet: return "\(f?.sepet?.algo ?? "Trend Sepeti") · en likit 20 coin · her gün 03:06"
+        }
     }
 
     var body: some View {
@@ -22,9 +38,7 @@ struct CryptoAgentView: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     ScreenHeader(lead: "Kripto", accent: "Ajan",
-                                 subtitle: side == .lev
-                                    ? "\(appState.cryptoAgent?.kaldirac?.algo ?? "Kaldıraçlı") · \((appState.cryptoAgent?.kaldirac?.coinList ?? []).joined(separator: "/")) · 200 USDT × 10x · 03:00"
-                                    : "\(appState.cryptoAgent?.spot?.algo ?? "Kaldıraçsız") · BTC/ETH/SOL hariç · günlük kapanış 03:00",
+                                 subtitle: subtitle,
                                  icon: "sparkles", loading: appState.isLoading)
                     PillTabs(items: CryptoAgentSide.allCases, selection: $side, title: { $0.title })
                     LiveDot()
@@ -43,6 +57,8 @@ struct CryptoAgentView: View {
                         LevAccountSection(a: a, live: stream.prices)
                     } else if side == .spot, let a = appState.cryptoAgent?.spot {
                         SpotAccountSection(a: a, live: stream.prices)
+                    } else if side == .sepet, let a = appState.cryptoAgent?.sepet {
+                        SepetAccountSection(a: a, live: stream.prices)
                     }
                 }
                 .padding(.horizontal, 18)
@@ -369,6 +385,107 @@ struct SpotAccountSection: View {
                                 }
                                 Text("\(usdt(t.usdt, 0)) $").font(.system(size: 11)).foregroundStyle(DS.mut)
                             }
+                        }
+                    }
+                }
+            }
+            if let r = a.kurallar {
+                Text(r).font(.system(size: 10)).foregroundStyle(DS.mut).padding(.horizontal, 4)
+            }
+        }
+    }
+}
+
+// MARK: - Trend Sepeti
+
+struct SepetAccountSection: View {
+    let a: SepetAccount
+    var live: [String: Double] = [:]
+
+    /// 1000PEPE gibi coinlerde canlı akışın birimi farklı: sunucudaki son fiyat kullanılır.
+    private func price(_ p: SepetPosition) -> Double? {
+        p.coin.hasPrefix("1000") ? p.sonFiyat : (live[p.coin] ?? p.sonFiyat)
+    }
+    private func size(_ p: SepetPosition) -> Double { abs((p.adet ?? 0) * (price(p) ?? 0)) }
+    private func pnl(_ p: SepetPosition) -> Double {
+        guard let x = price(p), let g = p.giris, let n = p.adet else { return 0 }
+        return n * (x - g)
+    }
+    private var poz: [SepetPosition] { a.poz ?? [] }
+    private var open: Double { poz.reduce(0) { $0 + pnl($1) } }
+    private var equity: Double? { a.kasa.map { $0 + open } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let e = a.error, a.ok == false { Text(e).font(.footnote).foregroundStyle(DS.red) }
+            GlowCard(glow: DS.lime, glow2: DS.purple) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        IconBadge(systemName: "basket.fill", size: 44, tint: DS.lime, ring: DS.lime.opacity(0.6))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Kağıt kasa · iki yönlü").font(.system(size: 13)).foregroundStyle(DS.mut)
+                            Text("Başlangıç \(usdt(a.baslangicKasa, 0)) USDT · \(shortDate(a.baslangic))")
+                                .font(.system(size: 11)).foregroundStyle(DS.mut)
+                        }
+                        Spacer()
+                        if a.durdur == true { SignalPill(text: "DUR", color: DS.red, filled: true) }
+                    }
+                    BigNumber(value: usdt(equity ?? a.ozkaynak, 0), unit: "USDT", size: 48)
+                    let base = a.baslangicKasa ?? 10_000
+                    let k = (equity ?? a.ozkaynak ?? base) - base
+                    HStack(spacing: 8) {
+                        Text(DS.pct(k / base * 100)).font(.system(size: 14, weight: .bold)).foregroundStyle(DS.pnl(k))
+                        Text("\(usdt(k)) USDT").font(.system(size: 13)).foregroundStyle(DS.mut)
+                    }
+                    HStack(spacing: 10) {
+                        chip("Long", usdt(poz.filter { $0.isLong }.reduce(0) { $0 + size($1) }, 0))
+                        chip("Short", usdt(poz.filter { !$0.isLong }.reduce(0) { $0 + size($1) }, 0))
+                        chip("Açık k/z", usdt(open))
+                    }
+                }
+            }
+            SectionLabel(text: "Açık pozisyonlar", trailing: "\(poz.count)")
+            if poz.isEmpty {
+                Text("Açık pozisyon yok").font(.footnote).foregroundStyle(DS.mut).padding(.horizontal, 4)
+            }
+            ForEach(poz) { p in
+                RowCard {
+                    HStack(spacing: 12) {
+                        SymbolAvatar(text: p.coin, size: 42, tint: p.isLong ? DS.lime : DS.red)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(p.coin).font(.system(size: 15, weight: .semibold, design: .rounded)).foregroundStyle(DS.ink)
+                                SignalPill(text: p.yon ?? "", color: p.isLong ? DS.lime : DS.red)
+                            }
+                            Text("Giriş \(px(p.giris)) · \(shortDate(p.tarih))").font(.system(size: 11)).foregroundStyle(DS.mut)
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 3) {
+                            Text("\(usdt(pnl(p))) $").font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(DS.pnl(pnl(p)))
+                            Text("\(usdt(size(p), 0)) $ · \(px(price(p)))").font(.system(size: 11)).foregroundStyle(DS.mut)
+                        }
+                    }
+                }
+            }
+            SectionLabel(text: "İşlem geçmişi", trailing: "son \((a.defter ?? []).count)")
+            ForEach(a.defter ?? []) { t in
+                let buy = t.yon == "AL"
+                RowCard {
+                    HStack(spacing: 12) {
+                        SymbolAvatar(text: t.coin, size: 38, tint: buy ? DS.lime : DS.red)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(t.coin).font(.system(size: 14, weight: .semibold)).foregroundStyle(DS.ink)
+                                SignalPill(text: t.yon ?? "", color: buy ? DS.lime : DS.red)
+                            }
+                            Text("\(shortDate(t.tarih)) · \(px(t.fiyat))").font(.system(size: 11)).foregroundStyle(DS.mut)
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 3) {
+                            if let k = t.kar, k != 0 {
+                                Text("\(usdt(k)) $").font(.system(size: 14, weight: .bold)).foregroundStyle(DS.pnl(k))
+                            }
+                            Text("\(usdt(t.usdt, 0)) $").font(.system(size: 11)).foregroundStyle(DS.mut)
                         }
                     }
                 }

@@ -6,6 +6,7 @@ struct CryptoAgentFeed: Decodable {
     let error: String?
     let kaldirac: LevAccount?
     let spot: SpotAccount?
+    let sepet: SepetAccount?
 }
 
 struct LevAccount: Decodable {
@@ -186,4 +187,54 @@ struct AgentStatusRow: Decodable, Identifiable {
         case coin, durum, metin
         case uzaklikPct = "uzaklik_pct"
     }
+}
+
+/// Kripto Trend Sepeti: en likit 20 coinde long/short trend, kağıt hesap (sunucu: kripto_sepet/view.py).
+struct SepetAccount: Decodable {
+    let ok: Bool?
+    let error: String?
+    let algo: String?
+    let baslangic: String?
+    let baslangicKasa: Double?
+    let kasa: Double?
+    let ozkaynak: Double?
+    let zirve: Double?
+    let durdur: Bool?
+    let sonBar: String?
+    let poz: [SepetPosition]?
+    let defter: [SepetTx]?
+    let kurallar: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, error, algo, baslangic, kasa, ozkaynak, zirve, durdur, poz, defter, kurallar
+        case baslangicKasa = "baslangic_kasa"
+        case sonBar = "son_bar"
+    }
+}
+
+struct SepetPosition: Decodable, Identifiable {
+    let coin: String
+    let yon: String?
+    let adet: Double?
+    let giris: Double?
+    let sonFiyat: Double?
+    let tarih: String?
+
+    var id: String { coin }
+    var isLong: Bool { yon == "LONG" }
+
+    enum CodingKeys: String, CodingKey {
+        case coin, yon, adet, giris, tarih
+        case sonFiyat = "son_fiyat"
+    }
+}
+
+struct SepetTx: Decodable, Identifiable {
+    let id: Int
+    let tarih: String?
+    let coin: String
+    let yon: String?
+    let usdt: Double?
+    let fiyat: Double?
+    let kar: Double?
 }
