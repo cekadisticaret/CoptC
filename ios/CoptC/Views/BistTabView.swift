@@ -10,7 +10,7 @@ struct BistTabView: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     ScreenHeader(lead: "BIST", accent: "Ajan",
-                                 subtitle: "Trend-20 · en likit 60 hisse · günlük kapanış · kağıt portföy",
+                                 subtitle: "Trend-20 · tüm BIST hisseleri · günlük kapanış · kağıt portföy",
                                  icon: "cpu", loading: appState.isLoading)
                     let main = appState.bistPaper?.applying(stream.bist)
                     let stop20 = appState.bistStop20?.applying(stream.bist)
